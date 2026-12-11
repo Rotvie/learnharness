@@ -38,6 +38,16 @@ export type MessagePart =
       answer: string;
       correct?: boolean;
       explanation?: string;
+      /** Sent by newer desktops: the answered card as the desktop shows it. */
+      label?: string;
+      options?: {
+        letter?: string;
+        label: string;
+        selected: boolean;
+        correct?: boolean;
+      }[];
+      confidence?: number;
+      thinking?: string;
     }
   | { type: "problem"; statement: string }
   | { type: "reveal"; statement: string; solution: string; feedback?: string }

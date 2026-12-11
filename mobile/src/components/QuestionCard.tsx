@@ -7,7 +7,7 @@ import { useDictation } from "../state/useDictation";
 import { useDraft } from "../state/useDraft";
 import { colors, fonts, ui } from "../theme";
 import { Button, IconButton } from "./Controls";
-import { Prose } from "./Prose";
+import { CompactProse, Prose } from "./Prose";
 
 export function QuestionCard({
   question,
@@ -74,14 +74,13 @@ export function QuestionCard({
       </Text>
       <Prose text={question.question} />
       {question.context && (
-        <Text
-          style={[
-            ui.prose,
-            { color: colors.muted, fontSize: 16, marginBottom: 16 },
-          ]}
-        >
-          {question.context}
-        </Text>
+        <View style={{ marginBottom: 16 }}>
+          <CompactProse
+            text={question.context}
+            fontSize={16}
+            color={colors.muted}
+          />
+        </View>
       )}
       {question.mode === "multi-select" && (
         <Text
@@ -134,18 +133,13 @@ export function QuestionCard({
                   )}
                 </View>
                 <View style={{ flex: 1 }}>
-                  <Text style={[ui.prose, { fontSize: 18, lineHeight: 24 }]}>
-                    {option.label}
-                  </Text>
+                  <CompactProse text={option.label} fontSize={18} />
                   {option.description && (
-                    <Text
-                      style={[
-                        ui.prose,
-                        { color: colors.muted, fontSize: 15, lineHeight: 21 },
-                      ]}
-                    >
-                      {option.description}
-                    </Text>
+                    <CompactProse
+                      text={option.description}
+                      fontSize={15}
+                      color={colors.muted}
+                    />
                   )}
                 </View>
               </Pressable>

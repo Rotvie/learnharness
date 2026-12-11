@@ -8,7 +8,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { AppState } from "react-native";
+import { AppState, Platform } from "react-native";
 import * as SecureStore from "expo-secure-store";
 import * as Crypto from "expo-crypto";
 import { MobileTransport, type ConnectionStatus } from "../lib/transport";
@@ -62,6 +62,7 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
           setStatus(next);
           setError(message ?? null);
         },
+        `LearnHarness on ${Platform.OS === "ios" && Platform.isPad ? "iPad" : "iPhone"}`,
       );
       client.current = transport;
       try {

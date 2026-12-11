@@ -46,17 +46,19 @@ export class MobileTransport {
   constructor(
     private randomBytes: (length: number) => Uint8Array,
     private socketFactory: (url: string) => Socket = (url) =>
-      new (
-        WebSocket as unknown as new (
-          url: string,
-          protocols: undefined,
-          options: { headers: Record<string, string> },
-        ) => WebSocket
-      )(url, undefined, { headers: { Origin: "learnharness://mobile" } }),
+      new (WebSocket as unknown as new (
+        url: string,
+        protocols: undefined,
+        options: { headers: Record<string, string> },
+      ) => WebSocket)(url, undefined, {
+        headers: { Origin: "learnharness://mobile" },
+      }),
     private onStatus: (
       status: ConnectionStatus,
       error?: string,
     ) => void = () => {},
+    /** How this device is listed on the computer, under Settings → Mobile. */
+    private deviceName = "LearnHarness on iPhone",
   ) {}
 
   async connect(computer: SavedComputer | PairingCode): Promise<SavedComputer> {
@@ -126,7 +128,7 @@ export class MobileTransport {
                 ? {
                     type: "pair",
                     ticket: computer.ticket,
-                    name: "LearnHarness on iPhone",
+                    name: this.deviceName,
                   }
                 : { type: "auth", token: computer.token },
             );

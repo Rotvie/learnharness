@@ -225,7 +225,7 @@ function startServer(port) {
 			// Only the macOS backend needs this: Next's native title setter
 			// otherwise checks this Node-mode process in as a foreground app.
 			process.platform === "darwin"
-				? ["--require", (testLaunchOptions ? path.join(__dirname, "server-title-guard.cjs") : path.join(process.resourcesPath, "server-title-guard.cjs")), serverEntry()]
+				? ["--require", (testLaunchOptions && !app.isPackaged ? path.join(__dirname, "server-title-guard.cjs") : path.join(process.resourcesPath, "server-title-guard.cjs")), serverEntry()]
 				: [serverEntry()],
 			{
 				cwd: path.dirname(serverEntry()),

@@ -8,9 +8,12 @@ export const colors = {
   muted: "#8d8d8d",
   faint: "#626262",
   accent: "#d4c6a5",
-  success: "#a5bd9a",
-  error: "#dda9a0",
+  success: "#22c55e", // the desktop's --lh-success
+  error: "#ef4444", // the desktop's --lh-error
 };
+/** Widest content column, for iPad and landscape. */
+export const MAX_COLUMN = 880;
+
 export const fonts = {
   mono: "JetBrainsMono_400Regular",
   title: "CMUSerif",

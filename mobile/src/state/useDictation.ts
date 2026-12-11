@@ -40,7 +40,7 @@ export function useDictation(value: string, onChange: (value: string) => void) {
       Alert.alert(
         "Dictation unavailable",
         event.error === "not-allowed"
-          ? "Allow microphone and speech recognition in iPhone Settings to dictate."
+          ? "Allow microphone and speech recognition in the Settings app to dictate."
           : "Speech recognition is not available right now. You can keep typing; your text is saved.",
       );
   });
@@ -62,7 +62,7 @@ export function useDictation(value: string, onChange: (value: string) => void) {
       if (!ExpoSpeechRecognitionModule.isRecognitionAvailable()) {
         Alert.alert(
           "Dictation unavailable",
-          "Speech recognition is unavailable on this device. Try it on your iPhone.",
+          "Speech recognition is unavailable on this device. Try it on another iPhone or iPad.",
         );
         return;
       }
@@ -71,7 +71,7 @@ export function useDictation(value: string, onChange: (value: string) => void) {
       if (!permission.granted) {
         Alert.alert(
           "Dictation permission",
-          "Enable microphone and speech recognition for LearnHarness in iPhone Settings.",
+          "Enable microphone and speech recognition for LearnHarness in the Settings app.",
         );
         return;
       }

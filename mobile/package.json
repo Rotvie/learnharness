@@ -20,6 +20,7 @@
     "expo-speech-recognition": "^58.1.2",
     "expo-status-bar": "~58.0.5",
     "lucide-react-native": "^1.87.0",
+    "mathjax-full": "^3.2.2",
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "react-native": "0.88.1",
@@ -30,6 +31,7 @@
     "tweetnacl": "^1.0.3"
   },
   "devDependencies": {
+    "@types/markdown-it": "^14.2.0",
     "@types/node": "^26.6.11",
     "@types/react": "~19.3.0",
     "eslint": "^9.39.5",

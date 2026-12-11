@@ -1,11 +1,11 @@
-import { useRef, useState, type ComponentRef } from "react";
+import { useMemo, useState } from "react";
 import {
   ActivityIndicator,
+  FlatList,
   KeyboardAvoidingView,
   Platform,
-  RefreshControl,
-  ScrollView,
   Text,
+  useWindowDimensions,
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -14,28 +14,70 @@ import { Header, Button, Notice } from "../../components/Controls";
 import { ConnectionBanner } from "../../components/ConnectionBanner";
 import { Composer } from "../../components/Composer";
 import { QuestionCard } from "../../components/QuestionCard";
-import { TranscriptMessage } from "../../components/Transcript";
+import { AssistantPart, TranscriptMessage } from "../../components/Transcript";
 import { Prose } from "../../components/Prose";
 import { useConnection } from "../../state/Connection";
 import { usePolling } from "../../state/usePolling";
 import { useDraft } from "../../state/useDraft";
-import type { SessionAction, SessionSnapshot } from "../../lib/contracts";
-import { colors, ui } from "../../theme";
+import type {
+  MessagePart,
+  MobileMessage,
+  SessionAction,
+  SessionSnapshot,
+} from "../../lib/contracts";
+import { colors, MAX_COLUMN, ui } from "../../theme";
 import { RpcError } from "../../lib/transport";
+
+type Row =
+  | { key: string; kind: "user"; message: MobileMessage }
+  | {
+      key: string;
+      kind: "part";
+      part: MessagePart;
+      first: boolean;
+      last: boolean;
+    };
+
+/** Flatten messages into parts, newest first, for an inverted list: a long
+ * session opens at its latest turn and renders only what is on screen. */
+function rowsOf(messages: MobileMessage[]): Row[] {
+  const rows: Row[] = [];
+  for (const message of messages) {
+    if (message.role === "user") {
+      rows.push({ key: message.id, kind: "user", message });
+      continue;
+    }
+    message.parts.forEach((part, index) =>
+      rows.push({
+        key: `${message.id}.${index}`,
+        kind: "part",
+        part,
+        first: index === 0,
+        last: index === message.parts.length - 1,
+      }),
+    );
+  }
+  return rows.reverse();
+}
+
+/** Readable measure on iPad: about 760pt of text, centred. */
+export function useReadingPadding(): number {
+  const { width } = useWindowDimensions();
+  return Math.max(22, (Math.min(width, MAX_COLUMN) - 760) / 2);
+}
 
 export default function SessionScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { scope: connectionScope, demo, request, status } = useConnection();
   const path = `/api/mobile/chats/${encodeURIComponent(id)}`;
-  const { data, error, refresh, refreshing } =
-    usePolling<SessionSnapshot>(path);
+  const { data, error, refresh } = usePolling<SessionSnapshot>(path);
   const scope = `${connectionScope}.${id}`;
   const draft = useDraft(scope, !demo);
   const [submitting, setSubmitting] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [awaitingResponse, setAwaitingResponse] = useState(false);
-  const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
-  const nearBottom = useRef(true);
+  const padding = useReadingPadding();
+  const rows = useMemo(() => rowsOf(data?.messages ?? []), [data?.messages]);
   const busy = !!data?.busy || awaitingResponse;
   const disabled = status !== "connected" || !data || submitting || busy;
   const action = async (body: SessionAction): Promise<boolean> => {
@@ -81,201 +123,208 @@ export default function SessionScreen() {
       >
         <Header title={data?.title ?? "Session"} />
         <ConnectionBanner />
-        <ScrollView
+        <FlatList
           testID="session-transcript"
-          ref={scroll}
+          inverted
+          data={rows}
+          keyExtractor={(row) => row.key}
+          renderItem={({ item }) =>
+            item.kind === "user" ? (
+              <TranscriptMessage message={item.message} />
+            ) : (
+              <AssistantPart
+                part={item.part}
+                first={item.first}
+                last={item.last}
+              />
+            )
+          }
+          initialNumToRender={8}
+          maxToRenderPerBatch={6}
+          windowSize={11}
           contentContainerStyle={{
-            paddingHorizontal: 22,
+            paddingHorizontal: padding,
             paddingTop: 24,
             paddingBottom: 24,
           }}
           keyboardShouldPersistTaps="handled"
-          refreshControl={
-            <RefreshControl
-              refreshing={refreshing && !data}
-              onRefresh={() => void refresh()}
-              tintColor={colors.muted}
-            />
+          keyboardDismissMode="interactive"
+          // Inverted: the footer is the top of the transcript, the header its end.
+          ListFooterComponent={
+            data ? (
+              <View>
+                <Text style={[ui.subtitle, { marginBottom: 18 }]}>
+                  {data.kind === "practice"
+                    ? "PRACTICE SESSION"
+                    : "TEACHING SESSION"}
+                </Text>
+                {data.messages.length === 0 && !data.busy && (
+                  <View style={{ paddingVertical: 65 }}>
+                    <Text style={[ui.title, { fontSize: 34, lineHeight: 39 }]}>
+                      {"Make room for\nsomething new."}
+                    </Text>
+                    <Text
+                      style={[ui.prose, { marginTop: 15, color: colors.muted }]}
+                    >
+                      Ask a question to begin this session.
+                    </Text>
+                  </View>
+                )}
+              </View>
+            ) : error ? undefined : (
+              <ActivityIndicator
+                color={colors.muted}
+                style={{ marginTop: 60 }}
+              />
+            )
           }
-          onScroll={(event) => {
-            const { layoutMeasurement, contentOffset, contentSize } =
-              event.nativeEvent;
-            nearBottom.current =
-              layoutMeasurement.height + contentOffset.y >
-              contentSize.height - 140;
-          }}
-          scrollEventThrottle={100}
-          onContentSizeChange={() => {
-            if (nearBottom.current)
-              scroll.current?.scrollToEnd({ animated: true });
-          }}
-        >
-          {!data && !error && (
-            <ActivityIndicator color={colors.muted} style={{ marginTop: 60 }} />
-          )}
-          {data && (
-            <>
-              <Text style={[ui.subtitle, { marginBottom: 18 }]}>
-                {data.kind === "practice"
-                  ? "PRACTICE SESSION"
-                  : "TEACHING SESSION"}
-              </Text>
-              {data.messages.map((message) => (
-                <TranscriptMessage key={message.id} message={message} />
-              ))}
-              {data.messages.length === 0 && !data.busy && (
-                <View style={{ paddingVertical: 65 }}>
-                  <Text style={[ui.title, { fontSize: 34, lineHeight: 39 }]}>
-                    {"Make room for\nsomething new."}
-                  </Text>
-                  <Text
-                    style={[ui.prose, { marginTop: 15, color: colors.muted }]}
-                  >
-                    Ask a question to begin this session.
-                  </Text>
-                </View>
-              )}
-              {data.pendingQuestion && !busy && (
-                <QuestionCard
-                  key={`${data.pendingQuestion.toolCallId}.${data.pendingQuestion.occurrence?.messageId}`}
-                  scope={scope}
-                  persistentDraft={!demo}
-                  question={data.pendingQuestion}
-                  disabled={disabled}
-                  submitting={submitting}
-                  onAnswer={(fields) => {
-                    const question = data.pendingQuestion!;
-                    return action({
-                      type: "answer",
-                      toolCallId: question.toolCallId,
-                      occurrence: question.occurrence,
-                      ...fields,
-                    });
-                  }}
-                  onSkip={() => {
-                    const question = data.pendingQuestion!;
-                    void action({
-                      type: "dismiss",
-                      toolCallId: question.toolCallId,
-                      occurrence: question.occurrence,
-                    });
-                  }}
-                />
-              )}
-              {data.pendingProblem && !busy && (
-                <View style={[ui.panel, { marginTop: 10 }]}>
-                  <Text style={ui.subtitle}>WORK THROUGH IT</Text>
-                  <Prose text={data.pendingProblem.statement} />
-                  <Text
-                    style={[ui.prose, { color: colors.muted, fontSize: 16 }]}
-                  >
-                    {demo
-                      ? "Add your reasoning to reveal the prepared example solution."
-                      : "Share your reasoning or answer below. You can ask for a hint too."}
-                  </Text>
-                  <Button
-                    secondary
+          ListHeaderComponent={
+            data ? (
+              <View>
+                {data.pendingQuestion && !busy && (
+                  <QuestionCard
+                    key={`${data.pendingQuestion.toolCallId}.${data.pendingQuestion.occurrence?.messageId}`}
+                    scope={scope}
+                    persistentDraft={!demo}
+                    question={data.pendingQuestion}
                     disabled={disabled}
-                    style={{ marginTop: 18 }}
-                    onPress={() => {
-                      const problem = data.pendingProblem!;
-                      void action({
-                        type: "dismiss-problem",
-                        problemCallId: problem.toolCallId,
-                        occurrence: problem.occurrence,
+                    submitting={submitting}
+                    onAnswer={(fields) => {
+                      const question = data.pendingQuestion!;
+                      return action({
+                        type: "answer",
+                        toolCallId: question.toolCallId,
+                        occurrence: question.occurrence,
+                        ...fields,
                       });
                     }}
+                    onSkip={() => {
+                      const question = data.pendingQuestion!;
+                      void action({
+                        type: "dismiss",
+                        toolCallId: question.toolCallId,
+                        occurrence: question.occurrence,
+                      });
+                    }}
+                  />
+                )}
+                {data.pendingProblem && !busy && (
+                  <View style={[ui.panel, { marginTop: 10 }]}>
+                    <Text style={ui.subtitle}>WORK THROUGH IT</Text>
+                    <Prose text={data.pendingProblem.statement} />
+                    <Text
+                      style={[ui.prose, { color: colors.muted, fontSize: 16 }]}
+                    >
+                      {demo
+                        ? "Add your reasoning to reveal the prepared example solution."
+                        : "Share your reasoning or answer below. You can ask for a hint too."}
+                    </Text>
+                    <Button
+                      secondary
+                      disabled={disabled}
+                      style={{ marginTop: 18 }}
+                      onPress={() => {
+                        const problem = data.pendingProblem!;
+                        void action({
+                          type: "dismiss-problem",
+                          problemCallId: problem.toolCallId,
+                          occurrence: problem.occurrence,
+                        });
+                      }}
+                    >
+                      Skip this problem
+                    </Button>
+                  </View>
+                )}
+                {data.unsupportedInteraction && (
+                  <Notice>
+                    {data.unsupportedInteraction} Open this session on your
+                    computer to continue.
+                  </Notice>
+                )}
+                {busy && (
+                  <View
+                    testID="response-working"
+                    style={[ui.row, { marginVertical: 20 }]}
                   >
-                    Skip this problem
-                  </Button>
-                </View>
-              )}
-              {data.unsupportedInteraction && (
-                <Notice>
-                  {data.unsupportedInteraction} Open this session on your
-                  computer to continue.
-                </Notice>
-              )}
-              {busy && (
-                <View
-                  testID="response-working"
-                  style={[ui.row, { marginVertical: 20 }]}
-                >
-                  <ActivityIndicator size="small" color={colors.muted} />
-                  <Text
-                    style={[ui.mono, { color: colors.muted, fontSize: 12 }]}
-                  >
-                    Working on your computer…
-                  </Text>
-                </View>
-              )}
-              {data.error && (
-                <View style={{ gap: 14 }}>
-                  <Notice error>{data.error}</Notice>
+                    <ActivityIndicator size="small" color={colors.muted} />
+                    <Text
+                      style={[ui.mono, { color: colors.muted, fontSize: 12 }]}
+                    >
+                      Working on your computer…
+                    </Text>
+                  </View>
+                )}
+                {data.error && (
+                  <View style={{ gap: 14 }}>
+                    <Notice error>{data.error}</Notice>
+                    <Button
+                      secondary
+                      disabled={disabled}
+                      onPress={() => void action({ type: "retry" })}
+                    >
+                      Try again
+                    </Button>
+                  </View>
+                )}
+                {!busy && data.canNext && (
                   <Button
-                    secondary
+                    testID="next-problem-button"
                     disabled={disabled}
-                    onPress={() => void action({ type: "retry" })}
-                  >
-                    Try again
-                  </Button>
-                </View>
-              )}
-              {!busy && data.canNext && (
-                <Button
-                  testID="next-problem-button"
-                  disabled={disabled}
-                  onPress={() => void action({ type: "next" })}
-                  style={{ marginTop: 12 }}
-                >
-                  Next problem
-                </Button>
-              )}
-              {!busy &&
-                data.canContinue &&
-                !data.pendingQuestion &&
-                !data.pendingProblem &&
-                !data.error && (
-                  <Button
-                    testID="continue-button"
-                    secondary
-                    disabled={disabled}
-                    onPress={() => void action({ type: "continue" })}
+                    onPress={() => void action({ type: "next" })}
                     style={{ marginTop: 12 }}
                   >
-                    Continue
+                    Next problem
                   </Button>
                 )}
-            </>
+                {!busy &&
+                  data.canContinue &&
+                  !data.pendingQuestion &&
+                  !data.pendingProblem &&
+                  !data.error && (
+                    <Button
+                      testID="continue-button"
+                      secondary
+                      disabled={disabled}
+                      onPress={() => void action({ type: "continue" })}
+                      style={{ marginTop: 12 }}
+                    >
+                      Continue
+                    </Button>
+                  )}
+              </View>
+            ) : undefined
+          }
+        />
+        <View style={{ paddingHorizontal: Math.max(0, padding - 22) }}>
+          {(actionError || error) && (
+            <Notice error>{actionError || error}</Notice>
           )}
-        </ScrollView>
-        {(actionError || error) && (
-          <Notice error>{actionError || error}</Notice>
-        )}
-        {!data?.pendingQuestion &&
-        !data?.unsupportedInteraction &&
-        (!demo || !!data?.pendingProblem) ? (
-          <Composer
-            value={draft.text}
-            onChange={draft.change}
-            onSend={() => void send()}
-            busy={busy || submitting}
-            onStop={busy ? () => void action({ type: "stop" }) : undefined}
-            disabled={status !== "connected" || !data || !draft.ready}
-            placeholder={
-              data?.pendingProblem
-                ? "Your reasoning or answer…"
-                : "Type, or say it aloud…"
-            }
-            label={data?.pendingProblem ? "YOUR THINKING" : undefined}
-          />
-        ) : busy ? (
-          <View style={{ padding: 18 }}>
-            <Button secondary onPress={() => void action({ type: "stop" })}>
-              Stop response
-            </Button>
-          </View>
-        ) : null}
+          {!data?.pendingQuestion &&
+          !data?.unsupportedInteraction &&
+          (!demo || !!data?.pendingProblem) ? (
+            <Composer
+              value={draft.text}
+              onChange={draft.change}
+              onSend={() => void send()}
+              busy={busy || submitting}
+              onStop={busy ? () => void action({ type: "stop" }) : undefined}
+              disabled={status !== "connected" || !data || !draft.ready}
+              placeholder={
+                data?.pendingProblem
+                  ? "Your reasoning or answer…"
+                  : "Type, or say it aloud…"
+              }
+              label={data?.pendingProblem ? "YOUR THINKING" : undefined}
+            />
+          ) : busy ? (
+            <View style={{ padding: 18 }}>
+              <Button secondary onPress={() => void action({ type: "stop" })}>
+                Stop response
+              </Button>
+            </View>
+          ) : null}
+        </View>
       </KeyboardAvoidingView>
     </SafeAreaView>
   );

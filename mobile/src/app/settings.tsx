@@ -1,9 +1,10 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Alert,
   Linking,
   Modal,
   ScrollView,
+  type ScrollViewInstance,
   StyleSheet,
   Text,
   TextInput,
@@ -41,6 +42,15 @@ export default function SettingsScreen() {
   const [scanning, setScanning] = useState(false);
   const [permission, requestPermission] = useCameraPermissions();
   const scanned = useRef(false);
+  const scroller = useRef<ScrollViewInstance>(null);
+  // The review panel and errors render at the end of the page, below the fold
+  // on a tall screen: bring them into view after a scan or a failed connect.
+  useEffect(() => {
+    if (candidate || localError)
+      requestAnimationFrame(() =>
+        scroller.current?.scrollToEnd({ animated: true }),
+      );
+  }, [candidate, localError]);
   const preview = (value: string) => {
     setLocalError(null);
     try {
@@ -57,7 +67,7 @@ export default function SettingsScreen() {
     if (!allowed) {
       Alert.alert(
         "Camera access",
-        "Allow the camera in iPhone Settings to scan, or paste a pairing link below.",
+        "Allow the camera in the Settings app to scan, or paste a pairing link below.",
         [
           { text: "Cancel", style: "cancel" },
           { text: "Open Settings", onPress: () => void Linking.openSettings() },
@@ -137,6 +147,7 @@ export default function SettingsScreen() {
     <SafeAreaView style={ui.screen} edges={["top", "left", "right"]}>
       <Header title="Settings" />
       <ScrollView
+        ref={scroller}
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={styles.content}
       >

@@ -10,7 +10,7 @@ hosted relay, duplicate model configuration or synchronization service.
 2. Enable mobile connections and choose the computer's Wi-Fi/LAN or Tailscale
    address. The two devices need a route to each other; Tailscale must already be
    installed and connected when used away from the same local network.
-3. Choose **Connect an iPhone**. In the phone's Settings, scan the QR code or paste
+3. Choose **Connect a device**. In the phone's Settings, scan the QR code or paste
    the pairing link, check the computer's name/address, then connect.
 
 Pairing codes expire after ten minutes and work once. Generating another code

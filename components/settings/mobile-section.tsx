@@ -63,7 +63,7 @@ export function MobileSection() {
 	const expires = pairing ? Math.max(0, Math.ceil((pairing.expiresAt - now) / 1000)) : 0;
 
 	return <SettingsSection title="Mobile" testid="section-mobile">
-		<p className="font-prose text-sm text-muted-foreground">Continue your sessions on iPhone. Use the same Wi-Fi, or connect both devices to Tailscale. No extra account needed.</p>
+		<p className="font-prose text-sm text-muted-foreground">Continue your sessions on iPhone or iPad. Use the same Wi-Fi, or connect both devices to Tailscale. No extra account needed.</p>
 		{!bridge || status?.available === false ? <p role="status" className="text-xs text-muted-foreground">Open the LearnHarness desktop app to connect your phone.</p> : !status ? <p role="status" className="text-xs">Loading mobile settings…</p> : <>
 			<div className="flex items-center justify-between gap-3 border-b border-border pb-4">
 				<div><p className="font-prose">Allow mobile connections</p><p className="mt-1 text-xs text-muted-foreground">Keep this computer awake and LearnHarness open.</p></div>
@@ -79,11 +79,11 @@ export function MobileSection() {
 					</select>
 				</label>
 				{status.addresses.length === 0 && <p role="status" className="text-xs text-muted-foreground">Connect this computer to Wi-Fi or Tailscale, then reopen Mobile settings.</p>}
-				<div><button type="button" data-testid="mobile-generate-qr" className={button} disabled={busy || !address} onClick={() => void run(async () => { setNow(Date.now()); setPairing(await bridge.createPairing({ address })); })}>{pairing ? "Generate new QR code" : "Connect an iPhone"}</button></div>
+				<div><button type="button" data-testid="mobile-generate-qr" className={button} disabled={busy || !address} onClick={() => void run(async () => { setNow(Date.now()); setPairing(await bridge.createPairing({ address })); })}>{pairing ? "Generate new QR code" : "Connect a device"}</button></div>
 				{pairing && <div className="flex flex-col items-center gap-3 rounded-md border border-border p-4" data-testid="mobile-pairing">
 					{expires > 0 ? <>
-						<div className="rounded-sm bg-white p-3"><QRCodeSVG value={pairing.url} size={200} level="M" title="Scan with LearnHarness on your iPhone" /></div>
-						<p className="text-center text-xs text-muted-foreground">On your iPhone, open Settings → Connect computer → Scan QR code.</p>
+						<div className="rounded-sm bg-white p-3"><QRCodeSVG value={pairing.url} size={200} level="M" title="Scan with LearnHarness on your iPhone or iPad" /></div>
+						<p className="text-center text-xs text-muted-foreground">On your iPhone or iPad, open LearnHarness → Settings → Scan pairing code.</p>
 						<p className="text-xs text-muted-foreground">Expires in {Math.floor(expires / 60)}:{String(expires % 60).padStart(2, "0")}</p>
 						<button type="button" className={button} data-testid="mobile-copy-link" onClick={() => void run(async () => { await navigator.clipboard.writeText(pairing.url); setCopied(true); })}>{copied ? "Copied" : "Copy pairing link"}</button>
 					</> : <p role="status" className="text-xs text-muted-foreground">This code expired. Generate a new QR code to connect.</p>}

@@ -7,10 +7,14 @@ import { buildAnswer, normalizeQuizType, questionDisplayOptions, resolveCorrect,
 import type { PluginSubmissionOccurrence } from "../core/plugin-submissions.ts";
 import { parseQuestionInput } from "../core/tool-parts.ts";
 import { projectView, type LhViewPart } from "../core/view.ts";
+import { repairMathForDisplay, transformMathDelimiters } from "../core/math-delims.ts";
+import { answeredOptionLetters } from "../core/answer-presentation.ts";
 
 export type MobilePart =
 	| { type: "text"; text: string }
-	| { type: "question-result"; question: string; answer: string; correct?: boolean; explanation?: string }
+	| { type: "question-result"; question: string; answer: string; correct?: boolean; explanation?: string;
+		/** As the desktop's answered card shows it: options in display order, the kind and the learner's own record. */
+		label?: string; options?: MobileAnsweredOption[]; confidence?: number; thinking?: string }
 	| { type: "problem"; statement: string }
 	| { type: "reveal"; statement: string; solution: string; feedback?: string }
 	| { type: "notice"; text: string }
@@ -36,6 +40,24 @@ export interface MobileSession {
 }
 const object = (value: unknown): Record<string, unknown> => value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
 const string = (value: unknown): string | undefined => typeof value === "string" ? value : undefined;
+
+/** The phone renders dollar math only, as the desktop's Markdown does after the
+ * same display seams: legacy \(…\)/\[…\] become dollars, and tool-authored
+ * text (questions, options, statements) also gets the tool-content repair. */
+const prose = (text: string) => transformMathDelimiters(text);
+const toolText = (text: string) => transformMathDelimiters(repairMathForDisplay(text));
+function displayQuestion<T extends ClientQuestion>(question: T): T {
+	return {
+		...question,
+		question: toolText(question.question),
+		...(question.context ? { context: toolText(question.context) } : {}),
+		options: question.options.map(option => ({
+			...option,
+			label: toolText(option.label),
+			...(option.description ? { description: toolText(option.description) } : {}),
+		})),
+	};
+}
 
 /** Same option shuffle, correct-answer resolution and grading as QuestionDock.
  * QuestionData is server-only; only toClientQuestion crosses the mobile wire. */
@@ -74,14 +96,33 @@ export function mobileAnswer(messages: readonly LhMessage[], toolCallId: string,
 	return { type: "answer" as const, toolCallId, occurrence: current.occurrence, answer: buildAnswer(data, answer, current.tool) };
 }
 
+export interface MobileAnsweredOption { letter?: string; label: string; selected: boolean; correct?: boolean }
+
+/** The answered card's options, letters and answer key, from the saved answer
+ * the desktop renders. The key is only ever present once answered. */
+function answeredOptions(output: Record<string, unknown>, input: unknown): MobileAnsweredOption[] | undefined {
+	if (!Array.isArray(output.options) || !output.options.length) return undefined;
+	const letters = answeredOptionLetters(output as never, input);
+	const index = (item: unknown) => object(item).index;
+	const selected = new Set(Array.isArray(output.answers) ? output.answers.map(index) : []);
+	const key = output.kind === "quiz" && Array.isArray(output.correctIndices) ? new Set(output.correctIndices) : undefined;
+	return output.options.flatMap(item => {
+		const label = string(object(item).label);
+		if (!label) return [];
+		const i = index(item);
+		const letter = typeof i === "number" ? letters.get(i) : undefined;
+		return [{ ...(letter ? { letter } : {}), label: toolText(label), selected: selected.has(i), ...(key ? { correct: key.has(i) } : {}) }];
+	});
+}
+
 function mobilePart(part: LhViewPart): MobilePart[] {
-	if (part.type === "text" && part.text) return [{ type: "text", text: part.text }];
+	if (part.type === "text" && part.text) return [{ type: "text", text: prose(part.text) }];
 	// Learner practice submissions are custom user-message parts, distinct from
 	// the assistant's private reasoning. Preserve their place in projectView's
 	// chronology while exposing only the learner-authored text.
 	if (part.type === "data-practice-thinking") {
 		const text = string(object(part.data).text);
-		return text ? [{ type: "text", text }] : [];
+		return text ? [{ type: "text", text: prose(text) }] : [];
 	}
 	// Arbitrary plugin payloads can contain answer keys or private paths.
 	if (part.pluginQuestion || part.pluginProblem) return [{ type: "notice", text: "This interactive item is available in LearnHarness on your computer." }];
@@ -92,13 +133,17 @@ function mobilePart(part: LhViewPart): MobilePart[] {
 		if (typeof output.questionText !== "string") return [];
 		const selected = Array.isArray(output.answers) ? output.answers.map(item => string(object(item).label)).filter(Boolean).join(", ") : "";
 		const answer = output.dismissed ? "Skipped" : output.dontKnow ? "I don’t know" : [selected, string(output.text), string(output.other)].filter(Boolean).join("\n");
-		return [{ type: "question-result", question: output.questionText, answer,
+		return [{ type: "question-result", question: toolText(output.questionText), answer: toolText(answer),
 			...(typeof output.correct === "boolean" ? { correct: output.correct } : {}),
-			...(string(output.explanation ?? output.committed) ? { explanation: String(output.explanation ?? output.committed) } : {}) }];
+			...(string(output.explanation ?? output.committed) ? { explanation: toolText(String(output.explanation ?? output.committed)) } : {}),
+			...(output.kind === "quiz" ? { label: output.questionType === "predict" ? "Prediction" : "Check" } : {}),
+			...(!output.dismissed && answeredOptions(output, part.input) ? { options: answeredOptions(output, part.input) } : {}),
+			...(typeof output.confidence === "number" ? { confidence: output.confidence } : {}),
+			...(string(output.thinking ?? output.note) ? { thinking: String(output.thinking ?? output.note) } : {}) }];
 	}
 	const input = object(part.input);
-	if (tool === PRACTICE_PROBLEM_TOOL && typeof input.statement === "string") return [{ type: "problem", statement: input.statement }];
-	if (tool === "conclude" && part.state === "output-available" && typeof part.reveal === "string") return [{ type: "reveal", statement: string(object(part.problemInput).statement) ?? "Solution", solution: part.reveal, ...(string(input.feedback) ? { feedback: String(input.feedback) } : {}) }];
+	if (tool === PRACTICE_PROBLEM_TOOL && typeof input.statement === "string") return [{ type: "problem", statement: toolText(input.statement) }];
+	if (tool === "conclude" && part.state === "output-available" && typeof part.reveal === "string") return [{ type: "reveal", statement: toolText(string(object(part.problemInput).statement) ?? "Solution"), solution: toolText(part.reveal), ...(string(input.feedback) ? { feedback: toolText(String(input.feedback)) } : {}) }];
 	if (part.type === "file" || part.type === "image") return [{ type: "artifact", title: "Attachment · view on your computer" }];
 	if (part.state === "output-error") return [{ type: "notice", text: "An activity could not finish. Open this session on your computer for details." }];
 	// Tool traces, reasoning, file paths and unreviewed output never cross here.
@@ -130,8 +175,8 @@ export function projectMobileSession(record: ChatRecord, busy = false, error?: s
 			}
 			return { id: message.id, role: message.role, parts: message.parts.flatMap(mobilePart) };
 		}).filter(message => message.parts.length > 0),
-		pendingQuestion: question && !unsupportedInteraction ? { ...toClientQuestion(question.data), toolCallId: question.data.id, questionType: question.data.questionType, occurrence: question.occurrence } : null,
-		pendingProblem: active && occurrence && !active.pluginProblem && typeof problem.statement === "string" ? { toolCallId: active.toolCallId, statement: problem.statement, mode: string(problem.mode), occurrence } : null,
+		pendingQuestion: question && !unsupportedInteraction ? { ...displayQuestion(toClientQuestion(question.data)), toolCallId: question.data.id, questionType: question.data.questionType, occurrence: question.occurrence } : null,
+		pendingProblem: active && occurrence && !active.pluginProblem && typeof problem.statement === "string" ? { toolCallId: active.toolCallId, statement: toolText(problem.statement), mode: string(problem.mode), occurrence } : null,
 		unsupportedInteraction, busy, error: error ?? null,
 		canContinue: !busy && !error && needsContinuation(record.messages),
 		canNext: record.kind === "practice" && !busy && !error && !active && !question && !unsupportedInteraction && record.messages.length > 0,
