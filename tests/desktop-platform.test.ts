@@ -51,6 +51,7 @@ describe("desktop development startup", () => {
 			webContents = { on() {}, setWindowOpenHandler() {} };
 			loadURL(url: string) { loaded.push(url); }
 			once() {}
+			on() {}
 		}
 		const electron = {
 			app: {
@@ -60,6 +61,7 @@ describe("desktop development startup", () => {
 			BrowserWindow: FakeWindow,
 			nativeTheme: { themeSource: "system" },
 			Menu: { buildFromTemplate() {}, setApplicationMenu() {} },
+			Tray: class { setToolTip() {} setContextMenu() {} on() {} }, nativeImage: { createFromPath: () => ({ setTemplateImage() {} }) },
 			ipcMain: { handle() {}, on() {} },
 			session: { defaultSession: { setPermissionRequestHandler() {}, setPermissionCheckHandler() {} } },
 		};
@@ -104,7 +106,7 @@ describe("desktop appearance boot and IPC", () => {
 			background: string | undefined;
 			overlay: unknown;
 			constructor(readonly options: { backgroundColor: string; titleBarOverlay: unknown }) { windows.push(this); }
-			loadURL() {} once() {} isDestroyed() { return false; }
+			loadURL() {} once() {} on() {} isDestroyed() { return false; }
 			setBackgroundColor(color: string) { this.background = color; }
 			setTitleBarOverlay(colors: unknown) { this.overlay = colors; }
 		}
@@ -118,6 +120,7 @@ describe("desktop appearance boot and IPC", () => {
 						quit() {}, on() {}, once() {}, removeListener() {}, whenReady: async () => {} },
 					BrowserWindow: FakeWindow, nativeTheme,
 					Menu: { buildFromTemplate() {}, setApplicationMenu() {} },
+					Tray: class { setToolTip() {} setContextMenu() {} on() {} }, nativeImage: { createFromPath: () => ({ setTemplateImage() {} }) },
 					shell: { openPath: async (target: string) => { opened.push(target); return ""; } },
 					ipcMain: { handle: (name: string, fn: (event: unknown, value?: unknown) => Promise<void>) => invokes.set(name, fn), on: (name: string, fn: (event: unknown, value: unknown) => void) => handlers.set(name, fn) },
 					session: { defaultSession: { setPermissionRequestHandler() {}, setPermissionCheckHandler() {} } },
