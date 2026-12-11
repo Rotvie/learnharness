@@ -201,7 +201,9 @@ publish:
   # would be a leak. desktop:dist passes no --publish flag, so builds never
   # upload; publishing happens at release time (GH_TOKEN + --publish).
   - provider: github
-    owner: amosblomqvist
+    # Personal build: updates come from the fork, so an upstream release
+    # never replaces it.
+    owner: Rotvie
     repo: learnharness
     # All three CI jobs contribute assets; only the owner publishes it.
     releaseType: draft
