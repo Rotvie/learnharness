@@ -4,20 +4,21 @@
     "slug": "learnharness-mobile",
     "scheme": "learnharness",
     "version": "1.0.0",
-    "orientation": "portrait",
+    "orientation": "default",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
     "platforms": ["ios"],
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "dev.learnharness.mobile",
+      "bundleIdentifier": "com.rotvie.learnharness",
       "infoPlist": {
         "NSLocalNetworkUsageDescription": "Connect to your LearnHarness computer on Wi-Fi or Tailscale.",
         "NSAppTransportSecurity": {
           "NSAllowsLocalNetworking": true,
           "NSAllowsArbitraryLoads": true
         }
-      }
+      },
+      "requireFullScreen": false
     },
     "plugins": [
       "expo-secure-store",
