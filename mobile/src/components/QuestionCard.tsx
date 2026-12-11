@@ -7,6 +7,7 @@ import { useDictation } from "../state/useDictation";
 import { useDraft } from "../state/useDraft";
 import { colors, fonts, ui } from "../theme";
 import { Button, IconButton } from "./Controls";
+import { MathPress } from "./Math";
 import { CompactProse, Prose } from "./Prose";
 
 export function QuestionCard({
@@ -96,6 +97,17 @@ export function QuestionCard({
         <View style={{ gap: 9 }}>
           {question.options.map((option, index) => {
             const selected = values.includes(option.value);
+            const choose = () => {
+              setDontKnow(false);
+              setValues(
+                toggleValue(
+                  values,
+                  option.value,
+                  question.mode === "multi-select",
+                ),
+              );
+              if (question.mode !== "multi-select") setOtherSelected(false);
+            };
             return (
               <Pressable
                 key={option.value}
@@ -104,17 +116,7 @@ export function QuestionCard({
                 accessibilityLabel={option.label}
                 testID={`question-option-${index}`}
                 disabled={disabled || submitting}
-                onPress={() => {
-                  setDontKnow(false);
-                  setValues(
-                    toggleValue(
-                      values,
-                      option.value,
-                      question.mode === "multi-select",
-                    ),
-                  );
-                  if (question.mode !== "multi-select") setOtherSelected(false);
-                }}
+                onPress={choose}
                 style={[styles.option, selected && styles.selected]}
               >
                 <View
@@ -133,14 +135,18 @@ export function QuestionCard({
                   )}
                 </View>
                 <View style={{ flex: 1 }}>
-                  <CompactProse text={option.label} fontSize={18} />
-                  {option.description && (
-                    <CompactProse
-                      text={option.description}
-                      fontSize={15}
-                      color={colors.muted}
-                    />
-                  )}
+                  <MathPress.Provider
+                    value={disabled || submitting ? undefined : choose}
+                  >
+                    <CompactProse text={option.label} fontSize={18} />
+                    {option.description && (
+                      <CompactProse
+                        text={option.description}
+                        fontSize={15}
+                        color={colors.muted}
+                      />
+                    )}
+                  </MathPress.Provider>
                 </View>
               </Pressable>
             );
