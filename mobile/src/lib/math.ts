@@ -27,6 +27,22 @@ export interface MathSvg {
   verticalAlign: number;
 }
 
+/** Smallest size an inline formula shrinks to before it scrolls instead. */
+const MIN_SCALE = 0.7;
+
+/** How an inline formula fits its column: whole if it can, then smaller, then
+ * at the smallest size in a sideways scroller. */
+export function fitMath(
+  width: number,
+  available: number,
+): { scale: number; scroll: boolean } {
+  if (width <= available) return { scale: 1, scroll: false };
+  const scale = available / width;
+  return scale >= MIN_SCALE
+    ? { scale, scroll: false }
+    : { scale: MIN_SCALE, scroll: true };
+}
+
 const PACKAGES = [
   "base",
   "ams",
