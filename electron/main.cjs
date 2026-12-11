@@ -24,7 +24,7 @@
  *     would shadow every settings-page key change until restart.
  */
 
-const { app, BrowserWindow, Menu, ipcMain, nativeTheme, session, shell, dialog } = require("electron");
+const { app, BrowserWindow, Menu, Tray, ipcMain, nativeImage, nativeTheme, session, shell, dialog } = require("electron");
 const { pickAttachmentPath } = require("./attachment-picker.cjs");
 const { createChatGPT, fileStore } = require("./chatgpt.cjs");
 const { attachChatGPTChild, trustedSender, chatGPTControl } = require("./chatgpt-ipc.cjs");
@@ -33,6 +33,7 @@ const { attachSubscriptionChild, subscriptionControl } = require("./subscription
 const { desktopAPIHeaders } = require("./desktop-api.cjs");
 const { repointDesktopEntries } = require("./desktop-entry.cjs");
 const { openWebSubscriptionBrowser } = require("./web-subscription-browser.cjs");
+const { createBackgroundMode } = require("./tray.cjs");
 const { randomBytes } = require("node:crypto");
 const { spawn } = require("node:child_process");
 const fs = require("node:fs");
@@ -138,6 +139,7 @@ if (process.argv.includes("--browser-service")) {
 		app.quit();
 	} else {
 		app.on("second-instance", () => {
+			if (background) return background.show();
 			const win = BrowserWindow.getAllWindows()[0];
 			if (win) {
 				if (win.isMinimized()) win.restore();
@@ -156,6 +158,8 @@ let subscriptionChild = null;
 // Per-launch request capability, never OAuth tokens and never renderer state.
 let desktopAPISecret = null;
 let reopenWindow = null;
+// Tray + hide-on-close (electron/tray.cjs); null until the server is up.
+let background = null;
 const trustedAppWindows = new Set();
 
 // A GUI shell must never die to a stray exception (EPIPE dialogs, a race
@@ -372,6 +376,7 @@ function createWindow(url, beforeLoad) {
 	});
 
 	trustedAppWindows.add(win);
+	background?.attach(win);
 	win.once("closed", () => trustedAppWindows.delete(win));
 	const allowedOrigin = () => new URL(url).origin;
 	// Deny-by-default; the ONLY grants are media (mic/STT groundwork) and
@@ -534,6 +539,9 @@ function installUpdateNow() {
 	} catch {
 		/* already dead */
 	}
+	// quitAndInstall closes the windows BEFORE before-quit fires: without
+	// this, the tray's close handler would hide them and stall the update.
+	background?.markQuitting();
 	autoUpdater?.quitAndInstall();
 }
 
@@ -601,6 +609,7 @@ function checkForUpdatesFromMenu() {
 		const win = BrowserWindow.getAllWindows()[0] ?? reopenWindow?.();
 		if (win) {
 			if (win.isMinimized()) win.restore();
+			win.show(); // hidden to the tray
 			win.focus();
 			const openSettings = () => {
 				try { win.webContents.send("lh:open-settings", "general"); } catch { /* window closed */ }
@@ -690,7 +699,7 @@ async function main() {
 	});
 
 	// The child must not outlive us — cover every quit path.
-	app.on("before-quit", killServer);
+	app.on("before-quit", () => { background?.markQuitting(); killServer(); });
 	process.on("exit", killServer);
 	process.on("SIGHUP", killServer);
 
@@ -846,8 +855,14 @@ async function main() {
 		for (const win of BrowserWindow.getAllWindows()) applyChrome(win);
 	});
 	reopenWindow = () => { chatgpt?.resume(); subscriptions?.resume(); return createWindow(url); };
+	background = createBackgroundMode({
+		app, Tray, Menu, nativeImage, productName: PRODUCT_NAME,
+		getWindow: () => [...trustedAppWindows].find(win => !win.isDestroyed()) ?? reopenWindow(),
+	});
+	background.install();
 	app.on("activate", () => {
-		if (BrowserWindow.getAllWindows().length === 0) reopenWindow();
+		// A hidden window still counts as open: show it rather than open a second.
+		background.show();
 	});
 	createWindow(url, firstWindow => {
 		const fromFirstWindow = event => !firstWindow.isDestroyed() && event.sender === firstWindow.webContents &&
