@@ -105,3 +105,15 @@ test('browser origins cannot upgrade; external backend URL or missing capability
 test('explicit React Native Origin supports authenticated native clients',async t=>{
   const f=await fixture(t);const offer=offerOf(await f.gateway.createPairing());const client=await connect(offer,true);t.after(()=>client.ws.terminate());client.send({type:'pair',ticket:offer.ticket});assert.equal((await client.next()).type,'paired');
 });
+test('activity is recorded locally without content, and never reaches the backend',async t=>{
+  const f=await fixture(t);const offer=offerOf(await f.gateway.createPairing());
+  const c=await connect(offer);t.after(()=>c.ws.terminate());c.send({type:'pair',ticket:offer.ticket,name:'LearnHarness on iPad'});await c.next();
+  const file=path.join(f.directory,'mobile-activity.jsonl');
+  c.send({type:'request',id:'a1',method:'POST',path:'/api/mobile/activity',body:{chatId:'chat-1',text:'private'}});assert.equal((await c.next()).status,200);
+  c.send({type:'request',id:'a2',method:'POST',path:'/api/mobile/activity',body:{chatId:'../x'}});assert.equal((await c.next()).status,400);
+  c.send({type:'request',id:'a3',method:'GET',path:'/api/mobile/activity'});assert.equal((await c.next()).status,403);
+  const lines=fs.readFileSync(file,'utf8').trim().split('\n').map(l=>JSON.parse(l));
+  assert.equal(lines.length,1);assert.deepEqual(Object.keys(lines[0]).sort(),['at','chatId','device']);
+  assert.equal(lines[0].device,'LearnHarness on iPad');assert.equal(lines[0].chatId,'chat-1');
+  assert.equal(fs.statSync(file).mode&0o777,0o600);assert.equal(f.requests.length,0);
+});

@@ -14,6 +14,15 @@ credentials. The installed desktop remains the sole writer and model runner.
 - `POST /api/mobile/chats/:id`, body one action below → ordinary HTTP status
   with `{ok:true}` or the existing desktop error envelope.
 
+- `POST /api/mobile/activity`, body `{chatId}` → `{ok:true}`. Answered by the
+  gateway itself and never forwarded.
+
+The app sends an activity note when the learner touches or types in a session,
+at most once a minute. The gateway appends the time, device name and session id
+to `mobile-activity.jsonl` in the app's user data folder, so study time can be
+told apart from a screen left open. No content is recorded. A desktop without
+this route answers 403, which the app ignores.
+
 Creation preserves the desktop's per-session strong-model default. No model
 configuration, credential administration, generic filesystem access, deletion
 or plugin administration is exposed by this API.

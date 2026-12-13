@@ -23,6 +23,7 @@ function addresses() {
 function allowedRequest(method, route) {
   return ['GET', 'POST'].includes(method) && typeof route === 'string' && /^\/api\/mobile\/chats(?:\/[A-Za-z0-9_-]{1,128})?$/.test(route);
 }
+const ACTIVITY_ROUTE = '/api/mobile/activity';
 function secureWrite(file, value) {
   fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
   const temporary = `${file}.${randomUUID()}.tmp`;
@@ -44,6 +45,16 @@ function createMobileGateway({ directory, backendOrigin, desktopSecret, onChange
   } else {
     state = { v: 1, secretKey: Buffer.from(nacl.box.keyPair().secretKey).toString('base64'), devices: [], port: 0, enabled: false, address: null };
   }
+  const activityFile = path.join(directory, 'mobile-activity.jsonl');
+  // When a paired device was touched in a session: time, device and session id, never content.
+  function recordActivity(connection, body) {
+    const chatId = body?.chatId;
+    if (typeof chatId !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(chatId)) return 400;
+    const device = state.devices.find(d => d.id === connection.deviceId);
+    if (!device) return 403;
+    try { fs.appendFileSync(activityFile, `${JSON.stringify({ at: now(), device: device.name, chatId })}\n`, { mode: 0o600 }); return 200; }
+    catch { return 500; }
+  }
   const key = nacl.box.keyPair.fromSecretKey(bytes(state.secretKey, 32));
   const publicKey = Buffer.from(key.publicKey).toString('base64');
   let server = null, wss = null, heartbeat = null, ticket = null, starting = null;
@@ -64,6 +75,11 @@ function createMobileGateway({ directory, backendOrigin, desktopSecret, onChange
   }
   async function proxy(ws, connection, message) {
     const { id, method, path: route, body } = message;
+    // Stays on this computer: it is never forwarded to the backend.
+    if (method === 'POST' && route === ACTIVITY_ROUTE && typeof id === 'string' && /^[A-Za-z0-9_-]{1,80}$/.test(id)) {
+      const status = recordActivity(connection, body);
+      send(ws, connection.crypto, { type:'response',id,status,body: status === 200 ? { ok:true } : { error:'Activity not recorded' } }); return;
+    }
     if (typeof id !== 'string' || !/^[A-Za-z0-9_-]{1,80}$/.test(id) || !allowedRequest(method, route) || (method === 'GET' && body !== undefined)) { send(ws, connection.crypto, { type: 'response', id: typeof id === 'string' ? id.slice(0,80) : '', status: 403, body: { error: 'Request unavailable on mobile' } }); return; }
     if (connection.requests.has(id) || connection.requests.size >= 8) { send(ws, connection.crypto, { type:'response',id,status:429,body:{error:'Too many requests'} }); return; }
     const controller = new AbortController();
