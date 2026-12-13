@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "node:http";
@@ -40,6 +40,10 @@ test("production Expo transport pairs and reconnects to actual desktop gateway",
 	assert.deepEqual(await client.request("GET", "/api/mobile/chats"), { chats: [{ id: "hello", title: "Καλημέρα 👋" }] });
 	assert.deepEqual(await client.request("POST", "/api/mobile/chats", { title: "你好", kind: "teach" }), { id: "created" });
 	assert.equal(JSON.parse(received[1]!).title, "你好");
+	// The app and the gateway each list the routes they allow: an activity note must pass both, and stop at the gateway.
+	assert.deepEqual(await client.request("POST", "/api/mobile/activity", { chatId: "hello" }), { ok: true });
+	assert.equal(JSON.parse(readFileSync(join(directory, "mobile-activity.jsonl"), "utf8")).chatId, "hello");
+	assert.equal(received.length, 2);
 	client.disconnect();
 	await assert.rejects(client.connect(code), /rejected/i);
 	await client.connect(saved);
