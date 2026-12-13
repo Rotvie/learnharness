@@ -18,6 +18,7 @@ import { AssistantPart, TranscriptMessage } from "../../components/Transcript";
 import { Prose } from "../../components/Prose";
 import { useConnection } from "../../state/Connection";
 import { usePolling } from "../../state/usePolling";
+import { useActivity } from "../../state/useActivity";
 import { useDraft } from "../../state/useDraft";
 import type {
   MessagePart,
@@ -73,6 +74,7 @@ export default function SessionScreen() {
   const { data, error, refresh } = usePolling<SessionSnapshot>(path);
   const scope = `${connectionScope}.${id}`;
   const draft = useDraft(scope, !demo);
+  const noteActivity = useActivity(id);
   const [submitting, setSubmitting] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [awaitingResponse, setAwaitingResponse] = useState(false);
@@ -120,6 +122,8 @@ export default function SessionScreen() {
       <KeyboardAvoidingView
         style={{ flex: 1 }}
         behavior={Platform.OS === "ios" ? "padding" : "height"}
+        // Touches bubble here from every control and from scrolling.
+        onTouchStart={noteActivity}
       >
         <Header title={data?.title ?? "Session"} />
         <ConnectionBanner />
@@ -185,6 +189,7 @@ export default function SessionScreen() {
                   <QuestionCard
                     key={`${data.pendingQuestion.toolCallId}.${data.pendingQuestion.occurrence?.messageId}`}
                     scope={scope}
+                    onType={noteActivity}
                     persistentDraft={!demo}
                     question={data.pendingQuestion}
                     disabled={disabled}
@@ -305,7 +310,10 @@ export default function SessionScreen() {
           (!demo || !!data?.pendingProblem) ? (
             <Composer
               value={draft.text}
-              onChange={draft.change}
+              onChange={(text) => {
+                noteActivity();
+                draft.change(text);
+              }}
               onSend={() => void send()}
               busy={busy || submitting}
               onStop={busy ? () => void action({ type: "stop" }) : undefined}

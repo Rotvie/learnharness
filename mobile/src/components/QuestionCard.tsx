@@ -18,6 +18,7 @@ export function QuestionCard({
   submitting,
   onAnswer,
   onSkip,
+  onType,
 }: {
   question: PendingQuestion;
   scope: string;
@@ -26,6 +27,8 @@ export function QuestionCard({
   submitting: boolean;
   onAnswer: (fields: AnswerFields) => Promise<boolean>;
   onSkip: () => void;
+  /** Typing: the keyboard is outside the app, so its touches are not seen. */
+  onType?: () => void;
 }) {
   const [values, setValues] = useState<string[]>([]);
   const [dontKnow, setDontKnow] = useState(false);
@@ -176,7 +179,10 @@ export function QuestionCard({
                 <TextInput
                   accessibilityLabel="Your other answer"
                   value={other}
-                  onChangeText={setOther}
+                  onChangeText={(text) => {
+                    onType?.();
+                    setOther(text);
+                  }}
                   multiline
                   style={ui.input}
                   placeholder="Tell me…"
@@ -193,7 +199,10 @@ export function QuestionCard({
             accessibilityLabel="Your answer"
             multiline
             value={answer.text}
-            onChangeText={changeAnswer}
+            onChangeText={(text) => {
+              onType?.();
+              changeAnswer(text);
+            }}
             editable={
               !disabled && !submitting && !dictation.listening && answer.ready
             }
@@ -275,7 +284,10 @@ export function QuestionCard({
       <TextInput
         accessibilityLabel="Your reasoning, optional"
         value={thinking}
-        onChangeText={setThinking}
+        onChangeText={(text) => {
+          onType?.();
+          setThinking(text);
+        }}
         editable={!disabled && !submitting}
         multiline
         placeholder="Your reasoning (optional)…"
