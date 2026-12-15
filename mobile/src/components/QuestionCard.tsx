@@ -9,7 +9,7 @@ import { usePhotos } from "../state/usePhotos";
 import { colors, fonts, ui } from "../theme";
 import { Button, IconButton } from "./Controls";
 import { MathPress } from "./Math";
-import { PhotoButtons, PhotoStrip } from "./Photos";
+import { PhotoButtons, PhotoPaste, PhotoStrip } from "./Photos";
 import { CompactProse, Prose } from "./Prose";
 
 export function QuestionCard({
@@ -149,9 +149,7 @@ export function QuestionCard({
                   )}
                 </View>
                 <View style={{ flex: 1 }}>
-                  <MathPress.Provider
-                    value={submitting ? undefined : choose}
-                  >
+                  <MathPress.Provider value={submitting ? undefined : choose}>
                     <CompactProse text={option.label} fontSize={18} />
                     {option.description && (
                       <CompactProse
@@ -205,25 +203,25 @@ export function QuestionCard({
         </View>
       ) : (
         <View style={styles.freeAnswer}>
-          <TextInput
-            testID="question-answer-input"
-            accessibilityLabel="Your answer"
-            multiline
-            value={answer.text}
-            onChangeText={(text) => {
-              onType?.();
-              changeAnswer(text);
-            }}
-            editable={
-              !submitting && !dictation.listening && answer.ready
-            }
-            placeholder="Put it in your own words…"
-            placeholderTextColor={colors.faint}
-            style={[
-              ui.prose,
-              { minHeight: 100, padding: 12, textAlignVertical: "top" },
-            ]}
-          />
+          <PhotoPaste photos={acceptsImages ? photos : undefined}>
+            <TextInput
+              testID="question-answer-input"
+              accessibilityLabel="Your answer"
+              multiline
+              value={answer.text}
+              onChangeText={(text) => {
+                onType?.();
+                changeAnswer(text);
+              }}
+              editable={!submitting && !dictation.listening && answer.ready}
+              placeholder="Put it in your own words…"
+              placeholderTextColor={colors.faint}
+              style={[
+                ui.prose,
+                { minHeight: 100, padding: 12, textAlignVertical: "top" },
+              ]}
+            />
+          </PhotoPaste>
           <View style={{ alignItems: "flex-end" }}>
             <IconButton
               icon={dictation.listening ? Square : Mic}
@@ -292,27 +290,29 @@ export function QuestionCard({
           </View>
         </View>
       )}
-      <TextInput
-        accessibilityLabel="Your reasoning, optional"
-        value={thinking}
-        onChangeText={(text) => {
-          onType?.();
-          setThinking(text);
-        }}
-        editable={!submitting}
-        multiline
-        placeholder="Your reasoning (optional)…"
-        placeholderTextColor={colors.faint}
-        style={[
-          ui.input,
-          {
-            marginTop: 18,
-            minHeight: 60,
-            fontFamily: fonts.prose,
-            fontSize: 17,
-          },
-        ]}
-      />
+      <PhotoPaste photos={acceptsImages ? photos : undefined}>
+        <TextInput
+          accessibilityLabel="Your reasoning, optional"
+          value={thinking}
+          onChangeText={(text) => {
+            onType?.();
+            setThinking(text);
+          }}
+          editable={!submitting}
+          multiline
+          placeholder="Your reasoning (optional)…"
+          placeholderTextColor={colors.faint}
+          style={[
+            ui.input,
+            {
+              marginTop: 18,
+              minHeight: 60,
+              fontFamily: fonts.prose,
+              fontSize: 17,
+            },
+          ]}
+        />
+      </PhotoPaste>
       {acceptsImages && (
         <>
           <View style={[ui.row, { marginTop: 8 }]}>
