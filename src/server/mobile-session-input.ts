@@ -2,6 +2,7 @@ import type { ChatRecord } from "../core/contracts/chat.ts";
 import type { ChatInput, DismissInput } from "../core/input-events.ts";
 import { activeProblemOf, activeProblemOccurrenceOf, pendingPluginQuestionOf } from "../core/native-messages.ts";
 import { dismissedAnswer, type AnswerRequest } from "../core/question-core.ts";
+import { parseMobileImages } from "./mobile-images.ts";
 import { mobileAnswer, mobileQuestionData } from "./mobile-session-view.ts";
 
 export class MobileInputError extends Error {
@@ -12,6 +13,10 @@ function optionalText(value: unknown): string | undefined {
 	if (value === undefined) return undefined;
 	if (typeof value !== "string" || value.length > 100_000) throw new MobileInputError("Text must be a string of at most 100,000 characters.");
 	return value;
+}
+function optionalImages(value: unknown) {
+	try { return parseMobileImages(value); }
+	catch (error) { throw new MobileInputError(error instanceof Error ? error.message : "Invalid photos."); }
 }
 function sameOccurrence(raw: unknown, expected: unknown) {
 	if (!raw || typeof raw !== "object" || !expected || typeof expected !== "object") throw new MobileInputError("This item is no longer active. Refresh the session.", 412);
@@ -32,8 +37,9 @@ export function prepareMobileAction(record: ChatRecord, raw: unknown): MobileAct
 		case "text": {
 			if (question || problem) throw new MobileInputError("Answer the active item or dismiss it first.", 409);
 			const text = optionalText(body.text)?.trim();
-			if (!text) throw new MobileInputError("Enter a message.");
-			return { kind: "turn", input: { type: "text", text } };
+			const images = optionalImages(body.images);
+			if (!text && !images.length) throw new MobileInputError("Enter a message.");
+			return { kind: "turn", input: { type: "text", text: text ?? "", ...(images.length ? { images } : {}) } };
 		}
 		case "answer": {
 			if (!question || body.toolCallId !== question.data.id) throw new MobileInputError("This question is no longer pending. Refresh the session.", 412);
@@ -46,7 +52,8 @@ export function prepareMobileAction(record: ChatRecord, raw: unknown): MobileAct
 				confidence: body.confidence as number | undefined,
 				text: optionalText(body.text), other: optionalText(body.other), thinking: optionalText(body.thinking), readingThinking: optionalText(body.readingThinking),
 			};
-			try { return { kind: "turn", input: mobileAnswer(record.messages, question.data.id, answer) }; }
+			const images = optionalImages(body.images);
+			try { return { kind: "turn", input: mobileAnswer(record.messages, question.data.id, answer, images) }; }
 			catch (error) { throw new MobileInputError(error instanceof Error ? error.message : "Invalid answer."); }
 		}
 		case "thinking": {
@@ -54,8 +61,9 @@ export function prepareMobileAction(record: ChatRecord, raw: unknown): MobileAct
 			const occurrence = activeProblemOccurrenceOf(record.messages)!;
 			sameOccurrence(body.occurrence, occurrence);
 			const text = optionalText(body.text)?.trim();
-			if (!text) throw new MobileInputError("Enter your thinking.");
-			return { kind: "turn", input: { type: "thinking", problemCallId: problem.toolCallId, text, occurrence } };
+			const images = optionalImages(body.images);
+			if (!text && !images.length) throw new MobileInputError("Enter your thinking.");
+			return { kind: "turn", input: { type: "thinking", problemCallId: problem.toolCallId, text: text ?? "", occurrence, ...(images.length ? { images } : {}) } };
 		}
 		case "dismiss": {
 			if (!question || body.toolCallId !== question.data.id) throw new MobileInputError("This question is no longer pending. Refresh the session.", 412);

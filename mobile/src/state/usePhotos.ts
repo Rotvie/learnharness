@@ -1,0 +1,83 @@
+import { useCallback, useState } from "react";
+import * as ImagePicker from "expo-image-picker";
+import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
+import { fitPhoto, MAX_PHOTOS, resizeTo, type Photo } from "../lib/photos";
+
+/** Re-encoding also drops the location and other metadata of the original. */
+async function prepare(asset: ImagePicker.ImagePickerAsset): Promise<Photo> {
+  return fitPhoto(async (edge, compress) => {
+    const context = ImageManipulator.manipulate(asset.uri);
+    const size = resizeTo(asset.width, asset.height, edge);
+    if (size) context.resize({ width: null, height: null, ...size });
+    const image = await context.renderAsync();
+    const saved = await image.saveAsync({
+      format: SaveFormat.JPEG,
+      compress,
+      base64: true,
+    });
+    return saved.base64 ?? "";
+  });
+}
+
+/** Unsent photos live in memory only, beside the field they belong to. */
+export function usePhotos() {
+  const [photos, setPhotos] = useState<Photo[]>([]);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+  const add = async (source: "camera" | "library") => {
+    if (loading) return;
+    setNotice(null);
+    setLoading(true);
+    try {
+      if (source === "camera") {
+        const permission = await ImagePicker.requestCameraPermissionsAsync();
+        if (!permission.granted)
+          throw new Error(
+            "Allow camera access in iOS Settings to take a photo.",
+          );
+      }
+      const room = MAX_PHOTOS - photos.length;
+      const result =
+        source === "camera"
+          ? await ImagePicker.launchCameraAsync({ mediaTypes: ["images"] })
+          : await ImagePicker.launchImageLibraryAsync({
+              mediaTypes: ["images"],
+              allowsMultipleSelection: room > 1,
+              selectionLimit: room,
+              orderedSelection: true,
+            });
+      if (result.canceled) return;
+      for (const asset of result.assets.slice(0, room)) {
+        const photo = await prepare(asset);
+        setPhotos((current) => [...current, photo].slice(0, MAX_PHOTOS));
+      }
+    } catch (error) {
+      setNotice(
+        error instanceof Error ? error.message : "Could not add the photo.",
+      );
+    } finally {
+      setLoading(false);
+    }
+  };
+  const remove = useCallback(
+    (photo: Photo) =>
+      setPhotos((current) => current.filter((item) => item !== photo)),
+    [],
+  );
+  /** Keeps anything added after the accepted submission was captured. */
+  const clearSent = useCallback(
+    (sent: Photo[]) =>
+      setPhotos((current) => current.filter((item) => !sent.includes(item))),
+    [],
+  );
+  return {
+    photos,
+    notice,
+    loading,
+    full: photos.length >= MAX_PHOTOS,
+    add,
+    remove,
+    clearSent,
+  };
+}
+export type Photos = ReturnType<typeof usePhotos>;

@@ -1,5 +1,6 @@
 /** Mobile wire DTOs deliberately exclude raw tool arguments, provider metadata,
  * files and hidden answers. The desktop's native record remains authoritative. */
+import type { ImageContent } from "@earendil-works/pi-ai";
 import type { ChatRecord } from "../core/contracts/chat.ts";
 import { activeProblemOf, activeProblemOccurrenceOf, needsContinuation, pendingPluginQuestionOf, pendingQuestionOf, PRACTICE_PROBLEM_TOOL, type LhMessage } from "../core/native-messages.ts";
 import { QUESTION_TOOLS, toolQuestionKind } from "../core/pending.ts";
@@ -9,12 +10,16 @@ import { parseQuestionInput } from "../core/tool-parts.ts";
 import { projectView, type LhViewPart } from "../core/view.ts";
 import { repairMathForDisplay, transformMathDelimiters } from "../core/math-delims.ts";
 import { answeredOptionLetters } from "../core/answer-presentation.ts";
+import { mobileImageKeys } from "./mobile-images.ts";
 
 export type MobilePart =
 	| { type: "text"; text: string }
 	| { type: "question-result"; question: string; answer: string; correct?: boolean; explanation?: string;
 		/** As the desktop's answered card shows it: options in display order, the kind and the learner's own record. */
-		label?: string; options?: MobileAnsweredOption[]; confidence?: number; thinking?: string }
+		label?: string; options?: MobileAnsweredOption[]; confidence?: number; thinking?: string;
+		/** Keys for GET …/images/:key. */
+		images?: string[]; thinkingImages?: string[] }
+	| { type: "images"; images: string[] }
 	| { type: "problem"; statement: string }
 	| { type: "reveal"; statement: string; solution: string; feedback?: string }
 	| { type: "notice"; text: string }
@@ -37,6 +42,8 @@ export interface MobileSession {
 	pendingProblem: MobileProblem | null;
 	unsupportedInteraction: string | null;
 	busy: boolean; error: string | null; canContinue: boolean; canNext: boolean;
+	/** Lets the phone offer photos only to a desktop that will keep them. */
+	acceptsImages: true;
 }
 const object = (value: unknown): Record<string, unknown> => value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
 const string = (value: unknown): string | undefined => typeof value === "string" ? value : undefined;
@@ -86,14 +93,17 @@ export function mobileQuestionData(messages: readonly LhMessage[]) {
 	return { data, occurrence, tool: pending.tool };
 }
 
-export function mobileAnswer(messages: readonly LhMessage[], toolCallId: string, answer: AnswerRequest) {
+export function mobileAnswer(messages: readonly LhMessage[], toolCallId: string, answer: AnswerRequest, images: ImageContent[] = []) {
 	const current = mobileQuestionData(messages);
 	if (!current || current.data.id !== toolCallId) throw new Error("This question is no longer pending. Refresh the session.");
 	const { data } = current;
 	if (answer.values?.some(value => !data.options.some(option => option.value === value))) throw new Error("An answer option is no longer available.");
 	if (data.mode === "single-select" && (answer.values?.length ?? 0) > 1) throw new Error("Choose one answer.");
-	if (!answer.dontKnow && !answer.values?.length && !answer.text?.trim() && !answer.other?.trim()) throw new Error("Enter or choose an answer.");
-	return { type: "answer" as const, toolCallId, occurrence: current.occurrence, answer: buildAnswer(data, answer, current.tool) };
+	if (!answer.dontKnow && !answer.values?.length && !answer.text?.trim() && !answer.other?.trim() && !(data.mode === "text" && images.length)) throw new Error("Enter or choose an answer.");
+	// As on the desktop: an open answer can be the photo itself; beside options
+	// it is the learner's working.
+	const channel = data.mode === "text" ? "answer" : "thinking";
+	return { type: "answer" as const, toolCallId, occurrence: current.occurrence, answer: { ...buildAnswer(data, answer, current.tool), ...(images.length ? { images: { [channel]: images } } : {}) } };
 }
 
 export interface MobileAnsweredOption { letter?: string; label: string; selected: boolean; correct?: boolean }
@@ -122,7 +132,8 @@ function mobilePart(part: LhViewPart): MobilePart[] {
 	// chronology while exposing only the learner-authored text.
 	if (part.type === "data-practice-thinking") {
 		const text = string(object(part.data).text);
-		return text ? [{ type: "text", text: prose(text) }] : [];
+		const images = mobileImageKeys(object(part.data).images);
+		return [...(text ? [{ type: "text" as const, text: prose(text) }] : []), ...(images.length ? [{ type: "images" as const, images }] : [])];
 	}
 	// Arbitrary plugin payloads can contain answer keys or private paths.
 	if (part.pluginQuestion || part.pluginProblem) return [{ type: "notice", text: "This interactive item is available in LearnHarness on your computer." }];
@@ -133,18 +144,22 @@ function mobilePart(part: LhViewPart): MobilePart[] {
 		if (typeof output.questionText !== "string") return [];
 		const selected = Array.isArray(output.answers) ? output.answers.map(item => string(object(item).label)).filter(Boolean).join(", ") : "";
 		const answer = output.dismissed ? "Skipped" : output.dontKnow ? "I don’t know" : [selected, string(output.text), string(output.other)].filter(Boolean).join("\n");
+		const images = mobileImageKeys(object(output.images).answer);
+		const thinkingImages = [...mobileImageKeys(object(output.images).thinking), ...mobileImageKeys(object(output.images).readingThinking)];
 		return [{ type: "question-result", question: toolText(output.questionText), answer: toolText(answer),
 			...(typeof output.correct === "boolean" ? { correct: output.correct } : {}),
 			...(string(output.explanation ?? output.committed) ? { explanation: toolText(String(output.explanation ?? output.committed)) } : {}),
 			...(output.kind === "quiz" ? { label: output.questionType === "predict" ? "Prediction" : "Check" } : {}),
 			...(!output.dismissed && answeredOptions(output, part.input) ? { options: answeredOptions(output, part.input) } : {}),
 			...(typeof output.confidence === "number" ? { confidence: output.confidence } : {}),
-			...(string(output.thinking ?? output.note) ? { thinking: String(output.thinking ?? output.note) } : {}) }];
+			...(string(output.thinking ?? output.note) ? { thinking: String(output.thinking ?? output.note) } : {}),
+			...(images.length ? { images } : {}), ...(thinkingImages.length ? { thinkingImages } : {}) }];
 	}
 	const input = object(part.input);
 	if (tool === PRACTICE_PROBLEM_TOOL && typeof input.statement === "string") return [{ type: "problem", statement: toolText(input.statement) }];
 	if (tool === "conclude" && part.state === "output-available" && typeof part.reveal === "string") return [{ type: "reveal", statement: toolText(string(object(part.problemInput).statement) ?? "Solution"), solution: toolText(part.reveal), ...(string(input.feedback) ? { feedback: toolText(String(input.feedback)) } : {}) }];
-	if (part.type === "file" || part.type === "image") return [{ type: "artifact", title: "Attachment · view on your computer" }];
+	if (part.type === "image") return [{ type: "images", images: mobileImageKeys([part]) }];
+	if (part.type === "file") return [{ type: "artifact", title: "Attachment · view on your computer" }];
 	if (part.state === "output-error") return [{ type: "notice", text: "An activity could not finish. Open this session on your computer for details." }];
 	// Tool traces, reasoning, file paths and unreviewed output never cross here.
 	return [];
@@ -177,7 +192,7 @@ export function projectMobileSession(record: ChatRecord, busy = false, error?: s
 		}).filter(message => message.parts.length > 0),
 		pendingQuestion: question && !unsupportedInteraction ? { ...displayQuestion(toClientQuestion(question.data)), toolCallId: question.data.id, questionType: question.data.questionType, occurrence: question.occurrence } : null,
 		pendingProblem: active && occurrence && !active.pluginProblem && typeof problem.statement === "string" ? { toolCallId: active.toolCallId, statement: toolText(problem.statement), mode: string(problem.mode), occurrence } : null,
-		unsupportedInteraction, busy, error: error ?? null,
+		unsupportedInteraction, busy, error: error ?? null, acceptsImages: true,
 		canContinue: !busy && !error && needsContinuation(record.messages),
 		canNext: record.kind === "practice" && !busy && !error && !active && !question && !unsupportedInteraction && record.messages.length > 0,
 	};

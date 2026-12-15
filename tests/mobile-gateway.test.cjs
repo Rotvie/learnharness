@@ -63,6 +63,7 @@ test('disable disconnects phones and restart preserves revoked and enabled state
 });
 test('URL allowlist rejects traversal, alternate methods, query and external origin',()=>{
   for(const path of ['/api/settings','/api/mobile/chats/../settings','/api/mobile/chats/%2e%2e','https://bad/api/mobile/chats','/api/mobile/chats?token=x','/api/mobile/chats/id/stream'])assert.equal(allowedRequest('GET',path),false);
+  const image='/api/mobile/chats/chat_1/images/'+'a'.repeat(32);assert.equal(allowedRequest('GET',image),true);assert.equal(allowedRequest('POST',image),false);assert.equal(allowedRequest('GET',image+'/x'),false);
   assert.equal(allowedRequest('DELETE','/api/mobile/chats'),false);assert.equal(allowedRequest('POST','/api/mobile/chats/chat_1'),true);
 });
 test('test launch requires paired absolute overrides and rejects live profile aliases',t=>{
@@ -116,4 +117,10 @@ test('activity is recorded locally without content, and never reaches the backen
   assert.equal(lines.length,1);assert.deepEqual(Object.keys(lines[0]).sort(),['at','chatId','device']);
   assert.equal(lines[0].device,'LearnHarness on iPad');assert.equal(lines[0].chatId,'chat-1');
   assert.equal(fs.statSync(file).mode&0o777,0o600);assert.equal(f.requests.length,0);
+});
+test('a full set of phone photos crosses the gateway intact',async t=>{
+  const f=await fixture(t);const offer=offerOf(await f.gateway.createPairing());const c=await connect(offer);t.after(()=>c.ws.terminate());c.send({type:'pair',ticket:offer.ticket});await c.next();
+  const body={type:'text',text:'',images:[1,2,3].map(()=>({type:'image',mimeType:'image/jpeg',data:'A'.repeat(430_000)}))};
+  c.send({type:'request',id:'photos',method:'POST',path:'/api/mobile/chats/chat-1',body});
+  assert.equal((await c.next()).status,200);assert.deepEqual(JSON.parse(f.requests[0].body),body);
 });

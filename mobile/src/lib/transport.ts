@@ -223,7 +223,7 @@ export class MobileTransport {
 
   request<T>(method: "GET" | "POST", path: string, body?: unknown): Promise<T> {
     if (
-      !/^\/api\/mobile\/(?:activity|chats(?:\/[A-Za-z0-9_-]+)?)$/.test(path)
+      !/^\/api\/mobile\/(?:activity|chats(?:\/[A-Za-z0-9_-]+(?:\/images\/[a-f0-9]{32})?)?)$/.test(path)
     )
       return Promise.reject(new Error("Unsupported mobile request."));
     const id = String(++this.sequence);

@@ -5,6 +5,7 @@ import { isTurnRunning } from "./turn-liveness.ts";
 import { abortTurn, turnFailure } from "./turn-runs.ts";
 import { handleChatInput } from "./chat-handler.ts";
 import { reconcilePluginQuestionCompatibility } from "./plugin-questions.ts";
+import { findMobileImage } from "./mobile-images.ts";
 import { projectMobileSession } from "./mobile-session-view.ts";
 import { MobileInputError, prepareMobileAction } from "./mobile-session-input.ts";
 
@@ -23,6 +24,10 @@ export async function getMobileSession(id: string): Promise<Response> {
 	await reconcilePluginQuestionCompatibility(stores.chatStore, id);
 	const record = getChat(id);
 	return record ? Response.json(projectMobileSession(record, isTurnRunning(id), turnFailure(id)), { headers: { "Cache-Control": "no-store" } }) : Response.json({ error: "Session not found." }, { status: 404 });
+}
+export function getMobileSessionImage(id: string, key: string): Response {
+	const image = findMobileImage(getChat(id)?.messages ?? [], key);
+	return image ? Response.json(image, { headers: { "Cache-Control": "private, no-store" } }) : Response.json({ error: "Image not found." }, { status: 404 });
 }
 export async function submitMobileSession(id: string, req: Request, dismiss: (input: DismissInput) => Promise<Response>, runTurn: (id: string, input: ChatInput) => Promise<Response> = handleChatInput): Promise<Response> {
 	const record = getChat(id);

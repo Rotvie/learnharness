@@ -5,9 +5,11 @@ import type { AnswerFields, PendingQuestion } from "../lib/contracts";
 import { toggleValue } from "../lib/session-state";
 import { useDictation } from "../state/useDictation";
 import { useDraft } from "../state/useDraft";
+import { usePhotos } from "../state/usePhotos";
 import { colors, fonts, ui } from "../theme";
 import { Button, IconButton } from "./Controls";
 import { MathPress } from "./Math";
+import { PhotoButtons, PhotoStrip } from "./Photos";
 import { CompactProse, Prose } from "./Prose";
 
 export function QuestionCard({
@@ -16,6 +18,7 @@ export function QuestionCard({
   persistentDraft = true,
   disabled,
   submitting,
+  acceptsImages,
   onAnswer,
   onSkip,
   onType,
@@ -25,6 +28,7 @@ export function QuestionCard({
   persistentDraft?: boolean;
   disabled: boolean;
   submitting: boolean;
+  acceptsImages?: boolean;
   onAnswer: (fields: AnswerFields) => Promise<boolean>;
   onSkip: () => void;
   /** Typing: the keyboard is outside the app, so its touches are not seen. */
@@ -44,15 +48,17 @@ export function QuestionCard({
     answer.change(text);
     if (text.trim()) setDontKnow(false);
   };
+  const photos = usePhotos();
   const dictation = useDictation(answer.text, changeAnswer);
   const valid =
     dontKnow ||
     (question.mode === "text"
-      ? !!answer.text.trim()
+      ? !!answer.text.trim() || photos.photos.length > 0
       : values.length > 0 || (otherSelected && !!other.trim()));
   const submit = async () => {
     dictation.stop();
     const text = answer.text;
+    const images = photos.photos;
     const accepted = await onAnswer({
       dontKnow,
       ...(dontKnow
@@ -64,8 +70,12 @@ export function QuestionCard({
             confidence: question.kind === "quiz" ? confidence : undefined,
           }),
       thinking: thinking.trim() || undefined,
+      ...(images.length ? { images } : {}),
     });
-    if (accepted) answer.clearSent(text);
+    if (accepted) {
+      answer.clearSent(text);
+      photos.clearSent(images);
+    }
   };
   return (
     <View testID="pending-question" style={styles.card}>
@@ -302,10 +312,25 @@ export function QuestionCard({
           },
         ]}
       />
+      {acceptsImages && (
+        <>
+          <View style={[ui.row, { marginTop: 8 }]}>
+            <PhotoButtons photos={photos} disabled={disabled || submitting} />
+            <Text
+              style={[ui.mono, { flex: 1, fontSize: 11, color: colors.muted }]}
+            >
+              {question.mode === "text"
+                ? "Photo of your answer"
+                : "Photo of your working"}
+            </Text>
+          </View>
+          <PhotoStrip photos={photos} disabled={submitting} />
+        </>
+      )}
       <Button
         testID="submit-answer-button"
         onPress={() => void submit()}
-        disabled={disabled || !valid}
+        disabled={disabled || !valid || photos.loading}
         busy={submitting}
         style={{ marginTop: 18 }}
       >

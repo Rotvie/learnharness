@@ -2,6 +2,8 @@ import { Text, TextInput, View, StyleSheet } from "react-native";
 import { ArrowUp, Mic, Square } from "lucide-react-native";
 import { colors, fonts, ui } from "../theme";
 import { IconButton } from "./Controls";
+import { PhotoButtons, PhotoStrip } from "./Photos";
+import type { Photos } from "../state/usePhotos";
 import { useDictation } from "../state/useDictation";
 
 export function Composer({
@@ -13,6 +15,7 @@ export function Composer({
   disabled,
   placeholder,
   label,
+  photos,
 }: {
   value: string;
   onChange: (value: string) => void;
@@ -22,6 +25,8 @@ export function Composer({
   disabled?: boolean;
   placeholder?: string;
   label?: string;
+  /** Only where the paired desktop accepts photos. */
+  photos?: Photos;
 }) {
   const dictation = useDictation(value, onChange);
   const submit = () => {
@@ -32,6 +37,7 @@ export function Composer({
     <View style={styles.wrap}>
       {label && <Text style={[ui.subtitle, { marginBottom: 9 }]}>{label}</Text>}
       <View style={styles.box}>
+        {photos && <PhotoStrip photos={photos} disabled={busy} />}
         <TextInput
           testID="message-input"
           accessibilityLabel={placeholder ?? "Message"}
@@ -58,9 +64,13 @@ export function Composer({
               active={dictation.listening}
               onPress={() => void dictation.toggle()}
             />
-            <Text style={[ui.mono, { color: colors.muted, fontSize: 10 }]}>
-              {dictation.listening ? "Listening…" : "Your words, your pace."}
-            </Text>
+            {photos ? (
+              <PhotoButtons photos={photos} disabled={disabled || busy} />
+            ) : (
+              <Text style={[ui.mono, { color: colors.muted, fontSize: 10 }]}>
+                {dictation.listening ? "Listening…" : "Your words, your pace."}
+              </Text>
+            )}
           </View>
           <IconButton
             icon={busy && onStop ? Square : ArrowUp}
@@ -68,7 +78,12 @@ export function Composer({
             testID={busy && onStop ? "stop-button" : "send-button"}
             active
             disabled={
-              busy && onStop ? false : disabled || busy || !value.trim()
+              busy && onStop
+                ? false
+                : disabled ||
+                  busy ||
+                  photos?.loading ||
+                  (!value.trim() && !photos?.photos.length)
             }
             onPress={busy && onStop ? onStop : submit}
           />
