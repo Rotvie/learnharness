@@ -10,6 +10,7 @@ import {
   useWindowDimensions,
   View,
 } from "react-native";
+import { ClipboardPasteButton, isPasteButtonAvailable } from "expo-clipboard";
 import { useLocalSearchParams } from "expo-router";
 import { Camera, Images, X } from "lucide-react-native";
 import { useConnection } from "../state/Connection";
@@ -41,6 +42,27 @@ export function PhotoButtons({
         disabled={off}
         onPress={() => void photos.add("library")}
       />
+      {/* The system's own button: it pastes without a permission prompt. */}
+      {isPasteButtonAvailable && (
+        <View
+          testID="paste-photo-button"
+          pointerEvents={off ? "none" : "auto"}
+          style={{ opacity: off ? 0.3 : 1 }}
+        >
+          <ClipboardPasteButton
+            acceptedContentTypes={["image"]}
+            displayMode="iconOnly"
+            cornerStyle="capsule"
+            backgroundColor={colors.surface}
+            foregroundColor={colors.text}
+            imageOptions={{ format: "png" }}
+            onPress={(pasted) => {
+              if (pasted.type === "image") void photos.paste(pasted.data);
+            }}
+            style={{ width: 44, height: 44 }}
+          />
+        </View>
+      )}
     </>
   );
 }
