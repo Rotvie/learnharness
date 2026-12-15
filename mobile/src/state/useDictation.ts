@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Alert } from "react-native";
+import { Alert, Platform } from "react-native";
 import {
   ExpoSpeechRecognitionModule,
   useSpeechRecognitionEvent,
@@ -62,7 +62,9 @@ export function useDictation(value: string, onChange: (value: string) => void) {
       if (!ExpoSpeechRecognitionModule.isRecognitionAvailable()) {
         Alert.alert(
           "Dictation unavailable",
-          "Speech recognition is unavailable on this device. Try it on another iPhone or iPad.",
+          Platform.OS === "ios"
+            ? "Speech recognition is unavailable on this device. Try it on another iPhone or iPad."
+            : "Speech recognition is unavailable on this device. Install or enable a speech service, such as Speech Recognition & Synthesis from Google.",
         );
         return;
       }

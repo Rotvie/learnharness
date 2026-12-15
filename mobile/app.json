@@ -7,7 +7,7 @@
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
-    "platforms": ["ios"],
+    "platforms": ["ios", "android"],
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "dev.learnharness.mobile",
@@ -19,7 +19,11 @@
         }
       }
     },
+    "android": {
+      "package": "dev.learnharness.mobile"
+    },
     "plugins": [
+      "./plugins/with-cleartext-traffic",
       "expo-secure-store",
       "expo-font",
       "expo-router",

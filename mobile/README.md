@@ -2,7 +2,7 @@
 
 A native Expo companion for the LearnHarness app running on your computer. One
 session list, teaching and practice, and no tab bar. It uses the desktop's models,
-provider credentials and saved sessions. This initial version supports iOS.
+provider credentials and saved sessions. iOS is supported; Android is experimental.
 
 ## Development
 
@@ -25,6 +25,20 @@ npm test
 npm run lint
 ```
 
+### Android (experimental)
+
+Install Android Studio with an SDK and an emulator, or connect a device with USB
+debugging, then run `npm run android`.
+
+The configuration and JavaScript bundle are checked, but the app has not yet been
+run on an Android device. Inline formula alignment is tuned for iOS text layout
+and needs a device check, as do the keyboard, dictation and camera. Pasting images
+into a text field is iOS only; use the camera and library buttons.
+
+Android blocks unencrypted sockets by default, so
+`plugins/with-cleartext-traffic.js` allows them: the desktop listens on `ws://`
+and the payloads are encrypted by the pairing protocol below.
+
 ## Pairing
 
 1. Keep LearnHarness desktop open and awake. Open **Settings → Mobile**, enable
@@ -36,8 +50,8 @@ npm run lint
 No LearnHarness account or relay service is involved. Pairing pins the desktop's
 public key; all WebSocket messages are encrypted using NaCl with fresh session
 keys derived by HKDF-SHA256. Single-use QR tickets expire. The resulting device
-credential is held in iOS Keychain through Expo SecureStore; API/OAuth credentials
-never leave the computer. The desktop can revoke access. See the repository's
+credential is held in iOS Keychain, or encrypted with Android Keystore, through
+Expo SecureStore; API/OAuth credentials never leave the computer. The desktop can revoke access. See the repository's
 `docs/mobile-api.md` and `electron/mobile/protocol.cjs` for the wire contract.
 
 The app reconnects on foreground and retries an offline computer. It saves unsent
