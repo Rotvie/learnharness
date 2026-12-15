@@ -18,11 +18,11 @@ export function toggleValue(
   value: string,
   multi: boolean,
 ): string[] {
+  // As on the desktop, tapping a single choice again keeps it.
+  if (!multi) return [value];
   return values.includes(value)
     ? values.filter((v) => v !== value)
-    : multi
-      ? [...values, value]
-      : [value];
+    : [...values, value];
 }
 /** Only clear the exact version sent; text added during a request remains. */
 export function draftAfterSend(current: string, sent: string): string {

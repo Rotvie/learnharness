@@ -84,6 +84,7 @@ export function MathTable({
     >
       <ScrollView
         horizontal
+        keyboardShouldPersistTaps="always" // Leave taps to the option around it.
         alwaysBounceHorizontal={false}
         showsHorizontalScrollIndicator={false}
       >

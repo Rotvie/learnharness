@@ -138,6 +138,7 @@ export const InlineMath = memo(function InlineMath({
       {scroll ? (
         <ScrollView
           horizontal
+          keyboardShouldPersistTaps="always" // Leave taps to the option around it.
           showsHorizontalScrollIndicator={false}
           style={{ width: available, height: svg.height * ex, flexGrow: 0 }}
         >
@@ -172,6 +173,7 @@ export const DisplayMath = memo(function DisplayMath({
   return (
     <ScrollView
       horizontal
+      keyboardShouldPersistTaps="always" // Leave taps to the option around it.
       showsHorizontalScrollIndicator={false}
       style={{ marginVertical: 10 }}
       contentContainerStyle={{ flexGrow: 1, justifyContent: "center" }}

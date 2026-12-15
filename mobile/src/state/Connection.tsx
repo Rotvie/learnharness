@@ -47,6 +47,9 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
   const saved = useRef<SavedComputer | null>(null);
   const generation = useRef(0);
   const [active, setActive] = useState(AppState.currentState === "active");
+  /** Leaving the app closed the connection, so returning reopens it at once;
+   * only failed attempts wait before the next one. */
+  const resuming = useRef(false);
 
   const connect = useCallback(
     async (target: SavedComputer | PairingCode, persist: boolean) => {
@@ -124,6 +127,7 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
       const foreground = state === "active";
       setActive(foreground);
       if (!foreground) {
+        resuming.current = true;
         generation.current++;
         client.current?.disconnect();
         setStatus("disconnected");
@@ -134,9 +138,13 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (sourceState.demo || !active || !computer || status !== "disconnected")
       return;
-    const timer = setTimeout(() => {
-      if (saved.current) void connect(saved.current, false).catch(() => {});
-    }, 5000);
+    const timer = setTimeout(
+      () => {
+        resuming.current = false;
+        if (saved.current) void connect(saved.current, false).catch(() => {});
+      },
+      resuming.current ? 0 : 5000,
+    );
     return () => clearTimeout(timer);
   }, [active, computer, status, connect, sourceState.demo]);
   const reconnect = useCallback(async () => {
