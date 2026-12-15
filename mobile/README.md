@@ -50,8 +50,8 @@ failure. If a send times out, refresh the session before sending again.
 - Answer native single/multiple choice, preference and free-recall questions,
   including confidence, reasoning and “I don't know”; work through practice
   problems, skip, continue, retry, stop, and request the next problem.
-- Attach up to three photos, from the camera, library or
-  clipboard, to a message, an answer or
+- Attach up to three photos, from the camera or library,
+  or pasted into the text field, to a message, an answer or
   practice reasoning. They are compressed on the phone, need an image-capable
   model, and the buttons appear only when the paired desktop supports them.
 - Native iOS dictation into editable text. Speech availability and permissions

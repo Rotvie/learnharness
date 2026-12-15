@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import {
   ActivityIndicator,
   Image,
@@ -10,9 +10,9 @@ import {
   useWindowDimensions,
   View,
 } from "react-native";
-import { ClipboardPasteButton, isPasteButtonAvailable } from "expo-clipboard";
 import { useLocalSearchParams } from "expo-router";
 import { Camera, Images, X } from "lucide-react-native";
+import { PasteImages } from "../../modules/paste-images";
 import { useConnection } from "../state/Connection";
 import type { Photos } from "../state/usePhotos";
 import { colors, ui } from "../theme";
@@ -42,28 +42,25 @@ export function PhotoButtons({
         disabled={off}
         onPress={() => void photos.add("library")}
       />
-      {/* The system's own button: it pastes without a permission prompt. */}
-      {isPasteButtonAvailable && (
-        <View
-          testID="paste-photo-button"
-          pointerEvents={off ? "none" : "auto"}
-          style={{ opacity: off ? 0.3 : 1 }}
-        >
-          <ClipboardPasteButton
-            acceptedContentTypes={["image"]}
-            displayMode="iconOnly"
-            cornerStyle="capsule"
-            backgroundColor={colors.surface}
-            foregroundColor={colors.text}
-            imageOptions={{ format: "png" }}
-            onPress={(pasted) => {
-              if (pasted.type === "image") void photos.paste(pasted.data);
-            }}
-            style={{ width: 44, height: 44 }}
-          />
-        </View>
-      )}
     </>
+  );
+}
+
+/** A text field that also takes pasted images, where the desktop accepts them. */
+export function PhotoPaste({
+  photos,
+  children,
+}: {
+  photos?: Photos;
+  children: ReactNode;
+}) {
+  return (
+    <PasteImages
+      enabled={!!photos}
+      onPasteImages={({ nativeEvent }) => void photos?.paste(nativeEvent.uris)}
+    >
+      {children}
+    </PasteImages>
   );
 }
 

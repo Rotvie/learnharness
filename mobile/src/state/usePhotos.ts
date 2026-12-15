@@ -64,8 +64,15 @@ export function usePhotos() {
             });
       return (result.assets ?? []).slice(0, room).map((asset) => asset.uri);
     });
-  /** An image the system paste button read, as a data URI. */
-  const paste = (uri: string) => load(async () => [uri]);
+  /** Files written by the paste-images module. */
+  const paste = (uris: string[]) =>
+    load(async () => {
+      const room = MAX_PHOTOS - photos.length;
+      if (!uris.length) throw new Error("Could not read the pasted image.");
+      if (!room)
+        throw new Error(`Send at most ${MAX_PHOTOS} photos at a time.`);
+      return uris.slice(0, room);
+    });
   const remove = useCallback(
     (photo: Photo) =>
       setPhotos((current) => current.filter((item) => item !== photo)),

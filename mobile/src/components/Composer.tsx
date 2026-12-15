@@ -2,7 +2,7 @@ import { Text, TextInput, View, StyleSheet } from "react-native";
 import { ArrowUp, Mic, Square } from "lucide-react-native";
 import { colors, fonts, ui } from "../theme";
 import { IconButton } from "./Controls";
-import { PhotoButtons, PhotoStrip } from "./Photos";
+import { PhotoButtons, PhotoPaste, PhotoStrip } from "./Photos";
 import type { Photos } from "../state/usePhotos";
 import { useDictation } from "../state/useDictation";
 
@@ -38,22 +38,24 @@ export function Composer({
       {label && <Text style={[ui.subtitle, { marginBottom: 9 }]}>{label}</Text>}
       <View style={styles.box}>
         {photos && <PhotoStrip photos={photos} disabled={busy} />}
-        <TextInput
-          testID="message-input"
-          accessibilityLabel={placeholder ?? "Message"}
-          value={value}
-          onChangeText={onChange}
-          editable={!disabled && !dictation.listening}
-          multiline
-          placeholder={
-            dictation.listening
-              ? "Listening…"
-              : (placeholder ?? "Type, or say it aloud…")
-          }
-          placeholderTextColor={colors.faint}
-          style={styles.input}
-          textAlignVertical="top"
-        />
+        <PhotoPaste photos={photos}>
+          <TextInput
+            testID="message-input"
+            accessibilityLabel={placeholder ?? "Message"}
+            value={value}
+            onChangeText={onChange}
+            editable={!disabled && !dictation.listening}
+            multiline
+            placeholder={
+              dictation.listening
+                ? "Listening…"
+                : (placeholder ?? "Type, or say it aloud…")
+            }
+            placeholderTextColor={colors.faint}
+            style={styles.input}
+            textAlignVertical="top"
+          />
+        </PhotoPaste>
         <View style={[ui.row, { justifyContent: "space-between" }]}>
           <View style={ui.row}>
             <IconButton
