@@ -26,6 +26,7 @@ export function QuestionCard({
   question: PendingQuestion;
   scope: string;
   persistentDraft?: boolean;
+  /** Offline or between turns: blocks sending, never filling in the answer. */
   disabled: boolean;
   submitting: boolean;
   acceptsImages?: boolean;
@@ -125,10 +126,10 @@ export function QuestionCard({
               <Pressable
                 key={option.value}
                 accessibilityRole="checkbox"
-                accessibilityState={{ checked: selected, disabled }}
+                accessibilityState={{ checked: selected, disabled: submitting }}
                 accessibilityLabel={option.label}
                 testID={`question-option-${index}`}
-                disabled={disabled || submitting}
+                disabled={submitting}
                 onPress={choose}
                 style={[styles.option, selected && styles.selected]}
               >
@@ -149,7 +150,7 @@ export function QuestionCard({
                 </View>
                 <View style={{ flex: 1 }}>
                   <MathPress.Provider
-                    value={disabled || submitting ? undefined : choose}
+                    value={submitting ? undefined : choose}
                   >
                     <CompactProse text={option.label} fontSize={18} />
                     {option.description && (
@@ -174,7 +175,7 @@ export function QuestionCard({
                   setDontKnow(false);
                   if (question.mode !== "multi-select") setValues([]);
                 }}
-                disabled={disabled || submitting}
+                disabled={submitting}
                 style={[styles.option, otherSelected && styles.selected]}
               >
                 <View
@@ -214,7 +215,7 @@ export function QuestionCard({
               changeAnswer(text);
             }}
             editable={
-              !disabled && !submitting && !dictation.listening && answer.ready
+              !submitting && !dictation.listening && answer.ready
             }
             placeholder="Put it in your own words…"
             placeholderTextColor={colors.faint}
@@ -227,7 +228,7 @@ export function QuestionCard({
             <IconButton
               icon={dictation.listening ? Square : Mic}
               label={dictation.listening ? "Stop dictation" : "Dictate answer"}
-              disabled={disabled || submitting}
+              disabled={submitting}
               active={dictation.listening}
               onPress={() => void dictation.toggle()}
             />
@@ -236,7 +237,7 @@ export function QuestionCard({
       )}
       {question.kind !== "ask" && (
         <Pressable
-          disabled={disabled || submitting}
+          disabled={submitting}
           accessibilityRole="checkbox"
           accessibilityState={{ checked: dontKnow }}
           testID="question-dont-know"
@@ -298,7 +299,7 @@ export function QuestionCard({
           onType?.();
           setThinking(text);
         }}
-        editable={!disabled && !submitting}
+        editable={!submitting}
         multiline
         placeholder="Your reasoning (optional)…"
         placeholderTextColor={colors.faint}
@@ -315,7 +316,7 @@ export function QuestionCard({
       {acceptsImages && (
         <>
           <View style={[ui.row, { marginTop: 8 }]}>
-            <PhotoButtons photos={photos} disabled={disabled || submitting} />
+            <PhotoButtons photos={photos} disabled={submitting} />
             <Text
               style={[ui.mono, { flex: 1, fontSize: 11, color: colors.muted }]}
             >

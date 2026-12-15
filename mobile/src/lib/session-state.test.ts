@@ -46,6 +46,7 @@ test("search and kind filters intersect, keeping newest sessions first", () => {
 });
 test("single and multiple answer selection retain exact option values", () => {
   assert.deepEqual(toggleValue(["one"], "two", false), ["two"]);
+  assert.deepEqual(toggleValue(["one"], "one", false), ["one"]);
   assert.deepEqual(toggleValue(["one"], "two", true), ["one", "two"]);
   assert.deepEqual(toggleValue(["one", "two"], "one", true), ["two"]);
 });
