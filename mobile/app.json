@@ -27,8 +27,16 @@
       [
         "expo-camera",
         {
-          "cameraPermission": "Scan the pairing code shown on your LearnHarness computer.",
+          "cameraPermission": "Scan your computer's pairing code and photograph your written work.",
           "recordAudioAndroid": false
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Attach photos of your written work to your answers.",
+          "cameraPermission": "Scan your computer's pairing code and photograph your written work.",
+          "microphonePermission": "Dictate messages and answers in LearnHarness."
         }
       ],
       [

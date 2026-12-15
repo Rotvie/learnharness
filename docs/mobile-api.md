@@ -14,6 +14,8 @@ credentials. The installed desktop remains the sole writer and model runner.
 - `POST /api/mobile/chats/:id`, body one action below → ordinary HTTP status
   with `{ok:true}` or the existing desktop error envelope.
 
+- `GET /api/mobile/chats/:id/images/:key` → `{mimeType,data}`, one submitted image.
+
 - `POST /api/mobile/activity`, body `{chatId}` → `{ok:true}`. Answered by the
   gateway itself and never forwarded.
 
@@ -45,12 +47,14 @@ interface MobileSession {
     toolCallId: string; statement: string; mode?: string; occurrence: Occurrence;
   };
   unsupportedInteraction: string | null;
+  acceptsImages: true; // absent on older desktops: do not offer photos
   busy: boolean; error: string | null; canContinue: boolean; canNext: boolean;
 }
 type Occurrence = {messageId:string; contentIndex:number; toolCallId:string; toolName:string};
 type MobilePart =
   | {type:"text";text:string}
-  | {type:"question-result";question:string;answer:string;correct?:boolean;explanation?:string}
+  | {type:"question-result";question:string;answer:string;correct?:boolean;explanation?:string;images?:string[];thinkingImages?:string[]}
+  | {type:"images";images:string[]}
   | {type:"problem";statement:string}
   | {type:"reveal";statement:string;solution:string;feedback?:string}
   | {type:"notice";text:string}
@@ -67,11 +71,12 @@ notice, rather than accepting a misleading plain-text submission.
 ## Actions
 
 ```ts
-{type:"text",text:string}
+{type:"text",text:string,images?:Image[]}
 {type:"answer",toolCallId:string,occurrence:Occurrence,
  values?:string[],text?:string,other?:string,dontKnow?:boolean,
- thinking?:string,readingThinking?:string,confidence?:number}
-{type:"thinking",problemCallId:string,text:string,occurrence:Occurrence}
+ thinking?:string,readingThinking?:string,confidence?:number,images?:Image[]}
+{type:"thinking",problemCallId:string,text:string,occurrence:Occurrence,images?:Image[]}
+// Image = {type:"image",mimeType:string,data:base64}; at most 3. Text may be empty with one.
 {type:"dismiss",toolCallId:string,occurrence:Occurrence}
 {type:"dismiss-problem",problemCallId:string,occurrence:Occurrence}
 {type:"next"} | {type:"continue"} | {type:"retry"} | {type:"stop"}
@@ -99,7 +104,11 @@ never cancels execution. Refresh after each successful action or stale-state
 error. Avoid blindly retrying POSTs after network loss: first read the saved
 session to determine whether the action was accepted.
 
-Native image attachment/upload, rich plugin editors and interactive desktop
+Snapshots carry only image keys, since they are polled; the bytes are read once per
+image. On an open question, photos are the answer; beside options they are the
+learner's thinking.
+
+Rich plugin editors and interactive desktop
 artifacts are not included in this first companion. Their safe fallback is
 to continue the relevant item on the computer.
 

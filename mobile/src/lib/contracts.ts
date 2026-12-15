@@ -1,3 +1,5 @@
+import type { Photo } from "./photos";
+
 export type ChatKind = "teach" | "practice";
 export interface SessionSummary {
   id: string;
@@ -48,7 +50,10 @@ export type MessagePart =
       }[];
       confidence?: number;
       thinking?: string;
+      images?: string[];
+      thinkingImages?: string[];
     }
+  | { type: "images"; images: string[] }
   | { type: "problem"; statement: string }
   | { type: "reveal"; statement: string; solution: string; feedback?: string }
   | { type: "artifact"; title: string };
@@ -69,6 +74,8 @@ export interface SessionSnapshot {
   canContinue: boolean;
   canNext: boolean;
   unsupportedInteraction: string | null;
+  /** Absent on desktops that would drop photos. */
+  acceptsImages?: boolean;
 }
 export interface AnswerFields {
   values?: string[];
@@ -78,9 +85,10 @@ export interface AnswerFields {
   readingThinking?: string;
   dontKnow?: boolean;
   confidence?: number;
+  images?: Photo[];
 }
 export type SessionAction =
-  | { type: "text"; text: string }
+  | { type: "text"; text: string; images?: Photo[] }
   | ({
       type: "answer";
       toolCallId: string;
@@ -90,6 +98,7 @@ export type SessionAction =
       type: "thinking";
       problemCallId: string;
       text: string;
+      images?: Photo[];
       occurrence: Occurrence;
     }
   | { type: "dismiss"; toolCallId: string; occurrence: Occurrence }

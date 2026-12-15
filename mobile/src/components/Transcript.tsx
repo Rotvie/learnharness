@@ -1,6 +1,7 @@
 import { StyleSheet, Text, View } from "react-native";
 import type { MobileMessage, MessagePart } from "../lib/contracts";
 import { colors, fonts, ui } from "../theme";
+import { SentImages } from "./Photos";
 import { CompactProse, Prose } from "./Prose";
 
 export function TranscriptMessage({ message }: { message: MobileMessage }) {
@@ -39,6 +40,7 @@ export function AssistantPart({
 
 function Part({ part }: { part: MessagePart }) {
   if (part.type === "text") return <Prose text={part.text} />;
+  if (part.type === "images") return <SentImages images={part.images} />;
   if (part.type === "notice")
     return (
       <Text
@@ -183,6 +185,7 @@ function AnsweredCard({ part }: { part: Answered }) {
       {(!part.options || !picked) && part.answer ? (
         <CompactProse text={part.answer} fontSize={17} color={colors.muted} />
       ) : null}
+      <SentImages images={part.images} />
       {part.confidence !== undefined && (
         <View style={[ui.row, { marginTop: 14 }]}>
           <View style={styles.rail}>
@@ -201,14 +204,17 @@ function AnsweredCard({ part }: { part: Answered }) {
           </Text>
         </View>
       )}
-      {part.thinking ? (
+      {part.thinking || part.thinkingImages?.length ? (
         <View style={styles.thinking}>
           <Text style={ui.subtitle}>Your thinking</Text>
-          <CompactProse
-            text={part.thinking}
-            fontSize={16}
-            color={colors.muted}
-          />
+          {part.thinking ? (
+            <CompactProse
+              text={part.thinking}
+              fontSize={16}
+              color={colors.muted}
+            />
+          ) : null}
+          <SentImages images={part.thinkingImages} />
         </View>
       ) : null}
       {part.explanation && (

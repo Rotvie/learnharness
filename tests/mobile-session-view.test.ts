@@ -3,8 +3,9 @@ import { describe, it } from "node:test";
 import { fauxAssistantMessage, fauxText, fauxThinking, fauxToolCall } from "@earendil-works/pi-ai";
 import type { ChatRecord } from "../src/core/contracts/chat.ts";
 import { inputAppends } from "../src/core/input-events.ts";
-import { newThinkingMessage, type LhMessage } from "../src/core/native-messages.ts";
+import { newThinkingMessage, newUserMessage, type LhMessage } from "../src/core/native-messages.ts";
 import { prepareMobileAction as prepareRaw, MobileInputError } from "../src/server/mobile-session-input.ts";
+import { findMobileImage } from "../src/server/mobile-images.ts";
 import { mobileQuestionData, projectMobileSession } from "../src/server/mobile-session-view.ts";
 
 function call(name: string, args: Parameters<typeof fauxToolCall>[1], id = "call1", messageId = "assistant1"): LhMessage {
@@ -149,5 +150,38 @@ describe("mobile session projection and input authority", () => {
 		const after = projectMobileSession(concluded);
 		assert.deepEqual(after.messages.slice(0, 4), before.messages);
 		assert.ok(after.messages[4]?.parts.some(part => part.type === "reveal" && part.solution === "SECRET_SOLUTION"));
+	});
+	it("carries photos as the answer to an open question and as thinking beside options", () => {
+		const image = { type: "image", mimeType: "image/png", data: "iVBORw0KGgo=" };
+		const open = record([call("ask_user_question", { question: "Show your work" })]);
+		const answer = prepareMobileAction(open, { type: "answer", toolCallId: "call1", images: [image] });
+		assert.ok(answer.kind === "turn" && answer.input.type === "answer");
+		assert.deepEqual(answer.input.answer.images, { answer: [image] });
+		const choice = prepareMobileAction(quiz(), { type: "answer", toolCallId: "call1", values: ["mercury"], images: [image] });
+		assert.ok(choice.kind === "turn" && choice.input.type === "answer");
+		assert.deepEqual(choice.input.answer.images, { thinking: [image] });
+		assert.throws(() => prepareMobileAction(quiz(), { type: "answer", toolCallId: "call1", images: [image] }), MobileInputError);
+		const thinking = prepareMobileAction(practice(), { type: "thinking", problemCallId: "call1", text: "", images: [image] });
+		assert.ok(thinking.kind === "turn" && thinking.input.type === "thinking");
+		assert.deepEqual(thinking.input.images, [image]);
+		for (const images of [[image, image, image, image], [{ ...image, mimeType: "text/html" }], "x"])
+			assert.throws(() => prepareMobileAction(record([]), { type: "text", text: "Hi", images }), MobileInputError);
+	});
+	it("names submitted images in the polled snapshot and serves their bytes only by key", () => {
+		const image = { type: "image" as const, mimeType: "image/png", data: "iVBORw0KGgo=" };
+		const open = record([call("ask_user_question", { question: "Show your work" })]);
+		const prepared = prepareMobileAction(open, { type: "answer", toolCallId: "call1", images: [image] });
+		assert.ok(prepared.kind === "turn");
+		const answered = [...open.messages, ...inputAppends(open, prepared.input)];
+		const thinking = [...practice().messages, newThinkingMessage("call1", "", [image])];
+		for (const messages of [[newUserMessage("", [image])], thinking, answered]) {
+			const dto = projectMobileSession(record(messages));
+			assert.ok(!JSON.stringify(dto).includes(image.data));
+			const part = dto.messages.at(-1)?.parts.at(-1);
+			const keys = part && "images" in part ? part.images : undefined;
+			assert.equal(keys?.length, 1);
+			assert.deepEqual(findMobileImage(messages, keys![0]!), { mimeType: image.mimeType, data: image.data });
+			assert.equal(findMobileImage(messages, "0".repeat(32)), null);
+		}
 	});
 });

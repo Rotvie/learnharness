@@ -50,12 +50,14 @@ failure. If a send times out, refresh the session before sending again.
 - Answer native single/multiple choice, preference and free-recall questions,
   including confidence, reasoning and “I don't know”; work through practice
   problems, skip, continue, retry, stop, and request the next problem.
+- Attach up to three photos, from the camera or library, to a message, an answer or
+  practice reasoning. They are compressed on the phone, need an image-capable
+  model, and the buttons appear only when the paired desktop supports them.
 - Native iOS dictation into editable text. Speech availability and permissions
   depend on iOS; a simulator cannot verify physical microphone recognition.
 
 Replies refresh as completed turns; token streaming is not part of this version.
-Custom desktop plugin editors, interactive artifacts, image upload, and typeset
-LaTeX remain desktop features. The app identifies unsupported interactive items
+Custom desktop plugin editors and interactive artifacts remain desktop features. The app identifies unsupported interactive items
 and directs the learner to the computer. Markdown prose, lists and code are
 native views; the app is not a WebView shell.
 

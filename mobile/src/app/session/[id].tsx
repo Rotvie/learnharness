@@ -20,6 +20,7 @@ import { useConnection } from "../../state/Connection";
 import { usePolling } from "../../state/usePolling";
 import { useActivity } from "../../state/useActivity";
 import { useDraft } from "../../state/useDraft";
+import { usePhotos } from "../../state/usePhotos";
 import type {
   MessagePart,
   MobileMessage,
@@ -74,6 +75,7 @@ export default function SessionScreen() {
   const { data, error, refresh } = usePolling<SessionSnapshot>(path);
   const scope = `${connectionScope}.${id}`;
   const draft = useDraft(scope, !demo);
+  const photos = usePhotos();
   const noteActivity = useActivity(id);
   const [submitting, setSubmitting] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -105,17 +107,23 @@ export default function SessionScreen() {
     }
   };
   const send = async () => {
-    if (!draft.text.trim() || !data) return;
     const text = draft.text;
+    const images = photos.photos;
+    if (!data || (!text.trim() && !images.length)) return;
+    const attached = images.length ? { images } : {};
     const body: SessionAction = data.pendingProblem
       ? {
           type: "thinking",
           problemCallId: data.pendingProblem.toolCallId,
           occurrence: data.pendingProblem.occurrence,
           text,
+          ...attached,
         }
-      : { type: "text", text };
-    if (await action(body)) draft.clearSent(text);
+      : { type: "text", text, ...attached };
+    if (await action(body)) {
+      draft.clearSent(text);
+      photos.clearSent(images);
+    }
   };
   return (
     <SafeAreaView style={ui.screen} edges={["top", "bottom", "left", "right"]}>
@@ -194,6 +202,7 @@ export default function SessionScreen() {
                     question={data.pendingQuestion}
                     disabled={disabled}
                     submitting={submitting}
+                    acceptsImages={data.acceptsImages}
                     onAnswer={(fields) => {
                       const question = data.pendingQuestion!;
                       return action({
@@ -315,6 +324,7 @@ export default function SessionScreen() {
                 draft.change(text);
               }}
               onSend={() => void send()}
+              photos={data?.acceptsImages ? photos : undefined}
               busy={busy || submitting}
               onStop={busy ? () => void action({ type: "stop" }) : undefined}
               disabled={status !== "connected" || !data || !draft.ready}

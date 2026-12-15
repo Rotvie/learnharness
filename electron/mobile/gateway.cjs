@@ -7,7 +7,9 @@ const { randomBytes, randomUUID, createHash, timingSafeEqual } = require('node:c
 const { WebSocketServer, WebSocket } = require('ws');
 const nacl = require('tweetnacl');
 const { bytes, channel } = require('./protocol.cjs');
-const MAX_FRAME = 512 * 1024;
+// Room for a few compressed photos after two base64 layers; protocol.cjs caps
+// one encoded box at 2,000,000 characters.
+const MAX_FRAME = 2_000_000;
 const MAX_RESPONSE = 2 * 1024 * 1024;
 const TTL = 10 * 60 * 1000;
 const hash = (value) => createHash('sha256').update(value).digest('hex');
@@ -21,6 +23,7 @@ function addresses() {
   return Object.entries(os.networkInterfaces()).flatMap(([name, entries]) => (entries || []).filter(i => i.family === 'IPv4' && !i.internal && privateIPv4(i.address)).map(i => ({ name, address: i.address, kind: i.address.startsWith('100.') ? 'tailscale' : 'lan' }))).sort((a,b) => Number(b.kind === 'tailscale') - Number(a.kind === 'tailscale'));
 }
 function allowedRequest(method, route) {
+  if (method === 'GET' && typeof route === 'string' && /^\/api\/mobile\/chats\/[A-Za-z0-9_-]{1,128}\/images\/[a-f0-9]{32}$/.test(route)) return true;
   return ['GET', 'POST'].includes(method) && typeof route === 'string' && /^\/api\/mobile\/chats(?:\/[A-Za-z0-9_-]{1,128})?$/.test(route);
 }
 const ACTIVITY_ROUTE = '/api/mobile/activity';
