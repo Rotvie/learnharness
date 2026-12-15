@@ -4,10 +4,12 @@ import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
 import { fitPhoto, MAX_PHOTOS, resizeTo, type Photo } from "../lib/photos";
 
 /** Re-encoding also drops the location and other metadata of the original. */
-async function prepare(asset: ImagePicker.ImagePickerAsset): Promise<Photo> {
+async function prepare(uri: string): Promise<Photo> {
+  // Measured here: a pasted image reports points, not pixels.
+  const original = await ImageManipulator.manipulate(uri).renderAsync();
   return fitPhoto(async (edge, compress) => {
-    const context = ImageManipulator.manipulate(asset.uri);
-    const size = resizeTo(asset.width, asset.height, edge);
+    const context = ImageManipulator.manipulate(original);
+    const size = resizeTo(original.width, original.height, edge);
     if (size) context.resize({ width: null, height: null, ...size });
     const image = await context.renderAsync();
     const saved = await image.saveAsync({
@@ -24,11 +26,25 @@ export function usePhotos() {
   const [photos, setPhotos] = useState<Photo[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-  const add = async (source: "camera" | "library") => {
+  const load = async (pick: () => Promise<string[]>) => {
     if (loading) return;
     setNotice(null);
     setLoading(true);
     try {
+      for (const uri of await pick()) {
+        const photo = await prepare(uri);
+        setPhotos((current) => [...current, photo].slice(0, MAX_PHOTOS));
+      }
+    } catch (error) {
+      setNotice(
+        error instanceof Error ? error.message : "Could not add the photo.",
+      );
+    } finally {
+      setLoading(false);
+    }
+  };
+  const add = (source: "camera" | "library") =>
+    load(async () => {
       if (source === "camera") {
         const permission = await ImagePicker.requestCameraPermissionsAsync();
         if (!permission.granted)
@@ -46,19 +62,10 @@ export function usePhotos() {
               selectionLimit: room,
               orderedSelection: true,
             });
-      if (result.canceled) return;
-      for (const asset of result.assets.slice(0, room)) {
-        const photo = await prepare(asset);
-        setPhotos((current) => [...current, photo].slice(0, MAX_PHOTOS));
-      }
-    } catch (error) {
-      setNotice(
-        error instanceof Error ? error.message : "Could not add the photo.",
-      );
-    } finally {
-      setLoading(false);
-    }
-  };
+      return (result.assets ?? []).slice(0, room).map((asset) => asset.uri);
+    });
+  /** An image the system paste button read, as a data URI. */
+  const paste = (uri: string) => load(async () => [uri]);
   const remove = useCallback(
     (photo: Photo) =>
       setPhotos((current) => current.filter((item) => item !== photo)),
@@ -76,6 +83,7 @@ export function usePhotos() {
     loading,
     full: photos.length >= MAX_PHOTOS,
     add,
+    paste,
     remove,
     clearSent,
   };
