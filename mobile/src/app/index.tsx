@@ -28,9 +28,20 @@ import { ConnectionBanner } from "../components/ConnectionBanner";
 
 export default function SessionsScreen() {
   const { computer, status, demo } = useConnection();
-  const { data, error, refresh, refreshing } = usePolling<{
+  const { data, error, refresh } = usePolling<{
     chats: SessionSummary[];
   }>("/api/mobile/chats");
+  /** Only the learner's own pull shows the spinner: it pushes the list down,
+   * so the background polling must stay invisible. */
+  const [pulled, setPulled] = useState(false);
+  const pull = async () => {
+    setPulled(true);
+    try {
+      await refresh();
+    } finally {
+      setPulled(false);
+    }
+  };
   const [filter, setFilter] = useState<ChatKind | "all">("all");
   const [query, setQuery] = useState("");
   const sessions = useMemo(
@@ -112,8 +123,8 @@ export default function SessionsScreen() {
         keyboardShouldPersistTaps="handled"
         refreshControl={
           <RefreshControl
-            refreshing={refreshing && !!data}
-            onRefresh={() => void refresh()}
+            refreshing={pulled}
+            onRefresh={() => void pull()}
             tintColor={colors.muted}
           />
         }

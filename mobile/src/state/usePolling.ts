@@ -11,7 +11,6 @@ export function usePolling<T extends object>(path: string) {
     data: T | null;
     error: string | null;
   }>({ key: "", data: null, error: null });
-  const [refreshing, setRefreshing] = useState(false);
   const generation = useRef(0);
   const pending = useRef(false);
   const dataRef = useRef<T | null>(null);
@@ -24,7 +23,6 @@ export function usePolling<T extends object>(path: string) {
     if (status !== "connected" || pending.current) return;
     const version = generation.current;
     pending.current = true;
-    setRefreshing(true);
     try {
       const response = await request<T>("GET", path);
       if (version === generation.current) {
@@ -39,10 +37,7 @@ export function usePolling<T extends object>(path: string) {
           error: e instanceof Error ? e.message : "Could not refresh.",
         });
     } finally {
-      if (version === generation.current) {
-        pending.current = false;
-        setRefreshing(false);
-      }
+      if (version === generation.current) pending.current = false;
     }
   }, [request, status, path, key]);
   useFocusEffect(
@@ -67,7 +62,6 @@ export function usePolling<T extends object>(path: string) {
   return {
     data: state.key === key ? state.data : null,
     error: state.key === key ? state.error : null,
-    refreshing,
     refresh,
   };
 }
