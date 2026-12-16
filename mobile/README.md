@@ -1,4 +1,4 @@
-# LearnHarness for iPhone
+# LearnHarness for iPhone and Android
 
 A native Expo companion for the LearnHarness app running on your computer. One
 session list, teaching and practice, and no tab bar. It uses the desktop's models,
@@ -38,6 +38,23 @@ into a text field is iOS only; use the camera and library buttons.
 Android blocks unencrypted sockets by default, so
 `plugins/with-cleartext-traffic.js` allows them: the desktop listens on `ws://`
 and the payloads are encrypted by the pairing protocol below.
+
+### Releasing the Android app
+
+Releases are signed on a developer's computer; CI holds no signing key.
+
+1. Raise `android.versionCode` in `app.json` by one for every APK you publish.
+   Android refuses to update to an equal or lower one. Change `version` too when the
+   app's version changes.
+2. Run `npm run android:release`. It needs `ANDROID_HOME`, `JAVA_HOME`,
+   `LH_ANDROID_KEYSTORE` (path) and `LH_ANDROID_KEYSTORE_PASSWORD`. It builds, signs
+   and verifies `dist/LearnHarness-<version>-<versionCode>.apk` and its SHA-256.
+3. Tag `mobile-v<version>-beta.<n>` and attach both files to a GitHub **pre-release**.
+   Never use a `v…` tag, which starts the desktop release, and never mark a mobile
+   release as latest, because desktop updates read the latest release.
+
+Keep the keystore and its password backed up, outside the repository. Without them,
+installed apps cannot be updated; everyone has to uninstall and pair again.
 
 ## Pairing
 
