@@ -39,27 +39,29 @@ Android blocks unencrypted sockets by default, so
 `plugins/with-cleartext-traffic.js` allows them: the desktop listens on `ws://`
 and the payloads are encrypted by the pairing protocol below.
 
-### Releasing the Android app
+### Releasing
 
-Releases are signed on a developer's computer; CI holds no signing key.
+Phone and desktop apps are released together by
+`.github/workflows/mobile-release.yml`: the Android APK, and the Mac and Ubuntu
+desktop apps that can pair with it. The official desktop app cannot.
 
-1. Raise `android.versionCode` in `app.json` by one for every APK you publish.
-   Android refuses to update to an equal or lower one. Change `version` too when the
-   app's version changes.
-2. Run `npm run android:release`. It needs `ANDROID_HOME`, `JAVA_HOME`,
-   `LH_ANDROID_KEYSTORE` (path) and `LH_ANDROID_KEYSTORE_PASSWORD`. It builds, signs
-   and verifies `dist/LearnHarness-<version>-<versionCode>.apk` and its SHA-256.
-3. Tag `mobile-v<version>-beta.<n>` and attach both files to a GitHub **pre-release**.
-   Never use a `v…` tag, which starts the desktop release, and never mark a mobile
-   release as latest, because desktop updates read the latest release.
+1. In a pull request, raise `android.versionCode` in `app.json` by one, and
+   `version` when the app's version changes. Android refuses to update to an equal
+   or lower code. Update `release-notes.md`.
+2. After merging, tag that commit of `ricardo/main` and push the tag:
+   `mobile-v<version>-beta.<n>`. Never use `v…`, which is the desktop's own tag.
+3. The workflow builds every app and pairs each desktop app with the phone's
+   connection code. It then waits for approval of the `android-release`
+   environment before it signs the APK.
+4. Review the draft release and publish it as a **pre-release**. Never mark it as
+   latest, because desktop updates read the latest release.
 
-The official desktop app has no mobile pairing, so attach a desktop build too.
-`npm run desktop:beta` at the repository root makes `dist/LearnHarness-Mobile-Beta-*.dmg`
-for Apple Silicon. It has its own name and data folder, set in
-`electron-builder.beta.yml`. Build from a clean checkout, so no local data is packed.
+Pull requests that change the packaging run the same builds without signing or
+publishing. To sign by hand, use `scripts/sign-android.sh`.
 
-Keep the keystore and its password backed up, outside the repository. Without them,
-installed apps cannot be updated; everyone has to uninstall and pair again.
+Keep the keystore and its password backed up outside GitHub, which never shows a
+secret again. Without them, installed apps cannot be updated; everyone has to
+uninstall and pair again.
 
 ## Pairing
 

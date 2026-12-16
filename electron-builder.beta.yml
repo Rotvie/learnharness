@@ -1,15 +1,25 @@
-# The Mac app testers use with the mobile companion (npm run desktop:beta).
-# It has its own name, bundle id and data folder, so it can be installed
-# beside the official app. Ad-hoc signed and not notarized: macOS asks the
-# tester to approve the first launch.
+# The desktop app testers use with the mobile companion (npm run desktop:beta).
+# It has its own name, ids and data folder, so it can be installed beside the
+# official app. Released by .github/workflows/mobile-release.yml.
 extends: electron-builder.yml
 appId: com.rotvie.LearnHarness.beta
 productName: LearnHarness Mobile Beta
 extraMetadata:
   betaName: LearnHarness Mobile Beta
+  desktopName: learnharness-mobile-beta.desktop
+# Ad-hoc signed and not notarized: macOS asks the tester to approve the first
+# launch. The flat icon needs no macOS 26 build machine, unlike icon.icon.
 mac:
+  icon: build/icon.icns
   identity: "-"
   hardenedRuntime: false
   notarize: false
 dmg:
   artifactName: LearnHarness-Mobile-Beta-${version}-${arch}.${ext}
+linux:
+  executableName: learnharness-mobile-beta
+  artifactName: LearnHarness-Mobile-Beta-${version}-${arch}.${ext}
+deb:
+  # The default, "learnharness", would replace the official package.
+  packageName: learnharness-mobile-beta
+  maintainer: Rotvie <76816272+Rotvie@users.noreply.github.com>

@@ -1,0 +1,216 @@
+name: Mobile release
+
+on:
+  push:
+    tags: ["mobile-v*"]
+  # Rehearsal: build and test every package, without signing or publishing.
+  pull_request:
+    paths:
+      - .github/workflows/mobile-release.yml
+      - electron-builder*.yml
+      - scripts/smoke-mobile-beta.ts
+      - mobile/app.json
+      - mobile/package-lock.json
+      - mobile/plugins/**
+      - mobile/scripts/**
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mobile-release-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  NEXT_TELEMETRY_DISABLED: "1"
+
+jobs:
+  check:
+    name: Release gates
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    outputs:
+      apk: ${{ steps.version.outputs.apk }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "26"
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            mobile/package-lock.json
+      - id: version
+        name: Version, tag and version code
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version=$(jq -r .expo.version mobile/app.json)
+          apk="LearnHarness-$version-$(jq -r .expo.android.versionCode mobile/app.json).apk"
+          echo "apk=$apk" >> "$GITHUB_OUTPUT"
+          if [[ "$GITHUB_EVENT_NAME" != push ]]; then exit 0; fi
+          if [[ ! "$GITHUB_REF_NAME" =~ ^mobile-v${version//./\\.}(-beta\.[0-9]+)?$ ]]; then
+            echo "::error::$GITHUB_REF_NAME does not match version $version in mobile/app.json."; exit 1
+          fi
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/ricardo/main; then
+            echo "::error::Tag a commit that is merged into ricardo/main."; exit 1
+          fi
+          if gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[].assets[].name' | grep -Fxq "$apk"; then
+            echo "::error::$apk was already released. Raise android.versionCode."; exit 1
+          fi
+      - run: npm ci
+      - run: npm ci --prefix mobile
+      - run: npm run plugins:setup
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run typecheck --prefix mobile
+      - run: npm test --prefix mobile
+
+  desktop:
+    name: Desktop (${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: mac-arm64
+            os: macos-15
+            target: --mac dmg --arm64
+          - name: ubuntu-x64
+            os: ubuntu-24.04
+            target: --linux deb --x64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "26"
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            mobile/package-lock.json
+      - run: npm ci
+      - run: npm ci --prefix mobile
+      - run: npm run plugins:setup
+      - run: npm run build
+      - run: node scripts/build-server.mjs
+      - run: node scripts/smoke-server.mjs --electron
+      - name: Package
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+        run: npx electron-builder --config electron-builder.beta.yml ${{ matrix.target }} --publish never
+      - name: Pair with the packaged Mac app
+        if: runner.os == 'macOS'
+        run: |
+          app="dist/mac-arm64/LearnHarness Mobile Beta.app/Contents"
+          npx tsx scripts/smoke-mobile-beta.ts "$app/MacOS/LearnHarness Mobile Beta" "$app/Resources/server/standalone/server.js"
+      # Installed as a user would, so the sandbox needs the package's AppArmor profile.
+      - name: Install the Ubuntu package and pair with it
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y ./dist/*.deb
+          app="/opt/LearnHarness Mobile Beta"
+          xvfb-run -a npx tsx scripts/smoke-mobile-beta.ts /usr/bin/learnharness-mobile-beta "$app/resources/server/standalone/server.js"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: desktop-${{ matrix.name }}
+          path: |
+            dist/*.dmg
+            dist/*.deb
+          if-no-files-found: error
+          retention-days: 7
+
+  android:
+    name: Android
+    needs: check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "26"
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+      - run: npm ci
+      - run: npx expo prebuild --platform android --no-install
+      - run: ./gradlew :app:assembleRelease -PreactNativeArchitectures=arm64-v8a,armeabi-v7a --console=plain
+        working-directory: mobile/android
+      - uses: actions/upload-artifact@v7
+        with:
+          name: android-unsigned
+          path: mobile/android/app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+          retention-days: 7
+
+  # The only job that sees the key. It installs no packages and runs after
+  # a person approves the environment.
+  sign:
+    name: Sign the APK
+    if: github.event_name == 'push'
+    needs: [check, desktop, android]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: android-release
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: android-unsigned
+          path: built
+      - name: Sign
+        env:
+          KEYSTORE_BASE64: ${{ secrets.LH_ANDROID_KEYSTORE_BASE64 }}
+          LH_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.LH_ANDROID_KEYSTORE_PASSWORD }}
+          LH_ANDROID_KEYSTORE: ${{ runner.temp }}/release.jks
+          APK: ${{ needs.check.outputs.apk }}
+        run: |
+          trap 'rm -f "$LH_ANDROID_KEYSTORE"' EXIT
+          (umask 077 && base64 --decode <<<"$KEYSTORE_BASE64" > "$LH_ANDROID_KEYSTORE")
+          bash mobile/scripts/sign-android.sh built/app-release.apk "$APK"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: android-signed
+          path: ${{ needs.check.outputs.apk }}
+          if-no-files-found: error
+          retention-days: 7
+
+  draft:
+    name: Draft release
+    needs: sign
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          path: assets
+          pattern: "{desktop-*,android-signed}"
+          merge-multiple: true
+      - name: Create the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd assets
+          sha256sum * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --draft --prerelease --latest=false --title "Mobile ${GITHUB_REF_NAME#mobile-v}" \
+            --notes-file ../mobile/release-notes.md *
