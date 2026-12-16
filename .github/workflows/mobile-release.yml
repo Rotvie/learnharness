@@ -158,7 +158,9 @@ jobs:
   # a person approves the environment.
   sign:
     name: Sign the APK
-    if: github.event_name == 'push'
+    # GitHub often has no free Mac, so a missing Mac build does not stop the
+    # release. The download below does stop it when the Ubuntu app is missing.
+    if: ${{ !cancelled() && github.event_name == 'push' && needs.check.result == 'success' && needs.android.result == 'success' }}
     needs: [check, desktop, android]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -171,6 +173,11 @@ jobs:
         with:
           name: android-unsigned
           path: built
+      - name: Require the Ubuntu app
+        uses: actions/download-artifact@v8
+        with:
+          name: desktop-ubuntu-x64
+          path: ubuntu
       - name: Sign
         env:
           KEYSTORE_BASE64: ${{ secrets.LH_ANDROID_KEYSTORE_BASE64 }}
@@ -191,6 +198,8 @@ jobs:
   draft:
     name: Draft release
     needs: sign
+    # Without this, a missing Mac build would skip the job.
+    if: ${{ !cancelled() && needs.sign.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -214,3 +223,6 @@ jobs:
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
             --draft --prerelease --latest=false --title "Mobile ${GITHUB_REF_NAME#mobile-v}" \
             --notes-file ../mobile/release-notes.md *
+          if ! ls ./*.dmg >/dev/null 2>&1; then
+            echo "::warning::No Mac build. Add it to the draft before publishing; see mobile/README.md."
+          fi

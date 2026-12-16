@@ -53,7 +53,10 @@ desktop apps that can pair with it. The official desktop app cannot.
 3. The workflow builds every app and pairs each desktop app with the phone's
    connection code. It then waits for approval of the `android-release`
    environment before it signs the APK.
-4. Review the draft release and publish it as a **pre-release**. Never mark it as
+4. If GitHub had no free Mac, the draft has no `.dmg` and the run shows a warning.
+   Run `npm run desktop:beta` on a clean checkout of the tag, then upload the `.dmg`
+   and a `SHA256SUMS.txt` that covers every file.
+5. Review the draft release and publish it as a **pre-release**. Never mark it as
    latest, because desktop updates read the latest release.
 
 Pull requests that change the packaging run the same builds without signing or
