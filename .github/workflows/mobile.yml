@@ -1,0 +1,103 @@
+name: Mobile
+
+on:
+  push:
+    branches: [main, ricardo/main]
+    paths: &paths
+      - mobile/**
+      - electron/mobile/**
+      - tests/mobile-*
+      - .github/workflows/mobile.yml
+  pull_request:
+    paths: *paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mobile-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: mobile
+
+jobs:
+  quality:
+    name: Typecheck, tests, lint
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "26"
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run lint
+
+  # The phone and desktop halves of the pairing protocol, run against each other.
+  pairing:
+    name: Pairing with the desktop
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "26"
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            mobile/package-lock.json
+      - run: npm ci
+      - run: npm ci --prefix mobile
+      - run: npx tsx --test tests/mobile-protocol-parity.test.ts tests/mobile-gateway.test.cjs
+
+  # Both native projects are generated, so each must build from a clean checkout.
+  android:
+    name: Android build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "26"
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+      - run: npm ci
+      - run: npx expo prebuild --platform android --no-install
+      # Debug key: proves the Release build, not for distribution.
+      - run: ./gradlew :app:assembleRelease -PreactNativeArchitectures=arm64-v8a --console=plain
+        working-directory: mobile/android
+
+  ios:
+    name: iOS build
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "26"
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - run: npm ci
+      - run: npx expo prebuild --platform ios
+      - run: >-
+          xcodebuild -workspace ios/LearnHarness.xcworkspace -scheme LearnHarness
+          -configuration Release -sdk iphonesimulator
+          -destination 'generic/platform=iOS Simulator'
+          CODE_SIGNING_ALLOWED=NO ONLY_ACTIVE_ARCH=YES ARCHS=arm64 build

@@ -35,8 +35,8 @@ Unsent drafts persist locally; network retries never automatically replay writes
 
 The first version refreshes completed-turn snapshots instead of streaming tokens.
 Desktop plugin editors, interactive artifacts, attachments and typeset math stay
-on the computer. Unsupported interactions are identified in the phone UI. Web and
-Android are future work, outside this iOS iteration.
+on the computer. Unsupported interactions are identified in the phone UI. Android
+is experimental (see `mobile/README.md`); web is future work.
 
 ### Explore without a computer
 

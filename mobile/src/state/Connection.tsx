@@ -65,7 +65,13 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
           setStatus(next);
           setError(message ?? null);
         },
-        `LearnHarness on ${Platform.OS === "ios" && Platform.isPad ? "iPad" : "iPhone"}`,
+        `LearnHarness on ${
+          Platform.OS === "ios"
+            ? Platform.isPad
+              ? "iPad"
+              : "iPhone"
+            : "Android"
+        }`,
       );
       client.current = transport;
       try {

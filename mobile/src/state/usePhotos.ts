@@ -1,4 +1,5 @@
 import { useCallback, useState } from "react";
+import { Platform } from "react-native";
 import * as ImagePicker from "expo-image-picker";
 import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
 import { fitPhoto, MAX_PHOTOS, resizeTo, type Photo } from "../lib/photos";
@@ -49,7 +50,7 @@ export function usePhotos() {
         const permission = await ImagePicker.requestCameraPermissionsAsync();
         if (!permission.granted)
           throw new Error(
-            "Allow camera access in iOS Settings to take a photo.",
+            `Allow camera access in ${Platform.OS === "ios" ? "iOS " : ""}Settings to take a photo.`,
           );
       }
       const room = MAX_PHOTOS - photos.length;
