@@ -8,7 +8,7 @@ import {
   type ComponentRef,
   type ReactNode,
 } from "react";
-import { Pressable, ScrollView, Text, View } from "react-native";
+import { Platform, Pressable, ScrollView, Text, View } from "react-native";
 import { SvgXml } from "react-native-svg";
 import { fitMath, renderTex } from "../lib/math";
 import { colors, fonts } from "../theme";
@@ -124,15 +124,18 @@ export const InlineMath = memo(function InlineMath({
   );
   return (
     // An inline view sits on the text baseline; MathJax's vertical-align says
-    // how far the formula descends below it.
+    // how far the formula descends below it. Android puts the view's bottom on
+    // that baseline and lets it draw below, so there it is moved down instead.
     <View
       accessible
       accessibilityLabel={tex}
       style={{
         alignSelf: standalone ? "flex-start" : undefined,
-        paddingBottom: standalone
-          ? 0
-          : liftOf(svg, fontSize, scale) + extraLift,
+        ...(standalone
+          ? null
+          : Platform.OS === "android"
+            ? { transform: [{ translateY: -svg.verticalAlign * ex }] }
+            : { paddingBottom: liftOf(svg, fontSize, scale) + extraLift }),
       }}
     >
       {scroll ? (

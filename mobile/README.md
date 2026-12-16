@@ -30,9 +30,9 @@ npm run lint
 Install Android Studio with an SDK and an emulator, or connect a device with USB
 debugging, then run `npm run android`.
 
-The configuration and JavaScript bundle are checked, but the app has not yet been
-run on an Android device. Inline formula alignment is tuned for iOS text layout
-and needs a device check, as do the keyboard, dictation and camera. Pasting images
+The Release build was checked on an API 37 emulator: pairing from a link, reconnect,
+sending, quiz answers with photos, drafts and formulas. Recognized speech, scanning
+a real QR code and a physical phone's network are not yet checked. Pasting images
 into a text field is iOS only; use the camera and library buttons.
 
 Android blocks unencrypted sockets by default, so
