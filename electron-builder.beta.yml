@@ -1,0 +1,15 @@
+# The Mac app testers use with the mobile companion (npm run desktop:beta).
+# It has its own name, bundle id and data folder, so it can be installed
+# beside the official app. Ad-hoc signed and not notarized: macOS asks the
+# tester to approve the first launch.
+extends: electron-builder.yml
+appId: com.rotvie.LearnHarness.beta
+productName: LearnHarness Mobile Beta
+extraMetadata:
+  betaName: LearnHarness Mobile Beta
+mac:
+  identity: "-"
+  hardenedRuntime: false
+  notarize: false
+dmg:
+  artifactName: LearnHarness-Mobile-Beta-${version}-${arch}.${ext}

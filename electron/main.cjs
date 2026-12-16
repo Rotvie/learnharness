@@ -45,7 +45,10 @@ const path = require("node:path");
 // renderer owns the number; this is the IPC widen target).
 const SIDEBAR_AUTOCLOSE = 928;
 
-const PRODUCT_NAME = "LearnHarness";
+// Set only by electron-builder.beta.yml. The tester build keeps its own data
+// folder, so it runs beside the official app and never opens its sessions.
+const BETA_NAME = require("../package.json").betaName;
+const PRODUCT_NAME = BETA_NAME ?? "LearnHarness";
 
 // APP NAME → userData (owner, 2026-10-10): the Application Support dir is
 // exactly "LearnHarness" in dev AND packaged. Packaged Electron would
@@ -554,6 +557,12 @@ function installUpdateNow() {
 function setupAutoUpdater() {
 	if (!app.isPackaged) {
 		log("auto-update: dev build — updater disabled");
+		reportUpdateStatus("disabled");
+		return;
+	}
+	if (BETA_NAME) {
+		// Ad-hoc signed: macOS would reject the replacement.
+		log("auto-update: beta build — updater disabled");
 		reportUpdateStatus("disabled");
 		return;
 	}

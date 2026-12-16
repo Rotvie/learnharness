@@ -53,6 +53,11 @@ Releases are signed on a developer's computer; CI holds no signing key.
    Never use a `v…` tag, which starts the desktop release, and never mark a mobile
    release as latest, because desktop updates read the latest release.
 
+The official desktop app has no mobile pairing, so attach a desktop build too.
+`npm run desktop:beta` at the repository root makes `dist/LearnHarness-Mobile-Beta-*.dmg`
+for Apple Silicon. It has its own name and data folder, set in
+`electron-builder.beta.yml`. Build from a clean checkout, so no local data is packed.
+
 Keep the keystore and its password backed up, outside the repository. Without them,
 installed apps cannot be updated; everyone has to uninstall and pair again.
 
