@@ -44,6 +44,8 @@ The phone app has run only on an Android 17 emulator, never on a physical phone.
 - Older Android versions, and different screen and text sizes
 - The Ubuntu app on a real desktop: so far only automated tests have run it
 
+Report problems in [Issues](https://github.com/Rotvie/learnharness/issues), with your phone model, Android version and a screenshot. Issues are public, so leave out pairing codes, keys and private sessions.
+
 Known limits: no Windows or Intel Mac desktop build, no iPhone download, and pasting images into a text field works only on iOS.
 
 Checksums are in `SHA256SUMS.txt`. Source: this tag, under AGPL-3.0.
