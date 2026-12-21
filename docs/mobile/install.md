@@ -51,7 +51,7 @@ and Xcode installs it on your device. You need:
 
 - A Mac with [Xcode](https://developer.apple.com/xcode/) 26.4 or newer, opened once
   so it can finish installing.
-- [Node.js](https://nodejs.org/) 22.13 or newer, and
+- [Node.js](https://nodejs.org/) 22 LTS (22.13 or newer) or 24 LTS (24.3 or newer), and
   [CocoaPods](https://cocoapods.org/) (`brew install cocoapods`).
 - An Apple Account. A free one is enough, but
   [Apple limits it](https://developer.apple.com/help/account/basics/about-your-developer-account/):
@@ -95,7 +95,7 @@ and Xcode installs it on your device. You need:
    **Settings → General → VPN & Device Management**, choose your account and trust it.
 
 When the app expires, connect the device and press **Run** again. Do not delete the
-app first: that would remove its pairing and unsent drafts.
+app first, because you could lose unsent drafts.
 
 ### Android
 
@@ -108,8 +108,8 @@ app first: that would remove its pairing and unsent drafts.
 1. Put both devices on the same Wi-Fi, or connect both to Tailscale.
 2. On the computer, open **Settings → Mobile**, turn on **Allow mobile connections**,
    check the address and choose **Connect a device**.
-3. On the phone, open **Settings → Scan pairing code**, scan it and confirm the
-   computer's name. Allow camera and local network access if asked.
+3. On the phone, open **Settings → Scan pairing code**, scan it, check the
+   computer's name and tap **Connect securely**. Allow camera and local network access if asked.
 
 Keep the computer awake and LearnHarness open while you use the phone.
 
