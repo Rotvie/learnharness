@@ -8,6 +8,17 @@
 
 <p align="center"><strong>An agent harness for learning.</strong></p>
 
+> [!IMPORTANT]
+> **This is an unofficial fork that adds an iPhone, iPad and Android app.** The phone connects to LearnHarness on your computer. The official desktop app cannot pair with it, so you need the desktop build from this fork.
+>
+> | Device | Install |
+> |---|---|
+> | Mac (Apple Silicon), Ubuntu 24.04 (x64) | [Download](https://github.com/Rotvie/learnharness/releases) · [steps](docs/mobile/install.md#1-install-the-desktop-app) |
+> | iPhone, iPad | [Build it with a Mac and Xcode](docs/mobile/install.md#iphone-and-ipad); there is no download yet |
+> | Android (experimental) | [Download](https://github.com/Rotvie/learnharness/releases) · [steps](docs/mobile/install.md#android) |
+>
+> Report problems with these builds in [this fork's issues](https://github.com/Rotvie/learnharness/issues). The phone app started as [rauldoesnothing's iOS companion](https://github.com/amosblomqvist/learnharness/pull/1181). Everything below is the original README, and its download links lead to the official app.
+
 <p align="center">
   <a href="https://learnharness.ai">Download</a> ·
   <a href="#how-it-works">How it works</a> ·

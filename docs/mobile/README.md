@@ -4,6 +4,8 @@ The Expo app in `mobile/` is a native companion to the desktop application. The
 computer remains the only session store and agent runner. There is no account,
 hosted relay, duplicate model configuration or synchronization service.
 
+To install the desktop and phone apps, see [Install LearnHarness with the phone app](install.md).
+
 ## Connect
 
 1. Start the updated desktop application and open **Settings → Mobile**.

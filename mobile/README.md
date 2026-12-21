@@ -4,9 +4,12 @@ A native Expo companion for the LearnHarness app running on your computer. One
 session list, teaching and practice, and no tab bar. It uses the desktop's models,
 provider credentials and saved sessions. iOS is supported; Android is experimental.
 
+To install the app on your own phone, see the
+[install guide](../docs/mobile/install.md). This page is for development.
+
 ## Development
 
-Use Node 22 or newer and Xcode with an iOS simulator installed.
+Use Node 22.13 or newer and Xcode with an iOS simulator installed.
 
 ```sh
 cd mobile
@@ -47,7 +50,8 @@ desktop apps that can pair with it. The official desktop app cannot.
 
 1. In a pull request, raise `android.versionCode` in `app.json` by one, and
    `version` when the app's version changes. Android refuses to update to an equal
-   or lower code. Update `release-notes.md`.
+   or lower code. Update `release-notes.md`, and
+   the tag in the `git clone` command of `docs/mobile/install.md`.
 2. After merging, tag that commit of `ricardo/main` and push the tag:
    `mobile-v<version>-beta.<n>`. Never use `v…`, which is the desktop's own tag.
 3. The workflow builds every app and pairs each desktop app with the phone's
