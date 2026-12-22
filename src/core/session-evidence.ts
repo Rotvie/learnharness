@@ -7,6 +7,7 @@ import {
 } from "./native-messages.ts";
 import { QUESTION_TOOLS, toolQuestionKind } from "./pending.ts";
 import { readPluginProblemSnapshot, readPluginProblemSubmission, type PluginProblemSnapshot } from "./plugin-problems.ts";
+import { preparePluginSubmissionImage } from "./plugin-submissions.ts";
 import { readPluginQuestionAnswer, readPluginQuestionCancellation, readPluginQuestionMessageAnnotation, type PluginQuestionAnnotationRead } from "./plugin-questions.ts";
 import { displayedOptionLetter, normalizeOptions, normalizeQuizType, type OptionOrder } from "./question-core.ts";
 import { parseQuestionInput } from "./tool-parts.ts";
@@ -36,6 +37,10 @@ export interface SessionEvidenceEvent extends SourcePosition {
 	outcome?: string;
 	rung?: string;
 	missClass?: string;
+	imageCount?: number;
+	mode?: "recall" | "discrimination" | "composition";
+	targets?: string[];
+	retest?: boolean;
 }
 export interface SideEvidenceMessage {
 	threadId: string;
@@ -117,9 +122,20 @@ interface ActiveProblem {
 const questionTools = new Set<string>(QUESTION_TOOLS);
 const obj = (value: unknown) => value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
 const text = (value: unknown) => typeof value === "string" && value.trim() ? value : undefined;
-const string = (value: unknown) => typeof value === "string" ? value : undefined;
 const bool = (value: unknown) => typeof value === "boolean" ? value : undefined;
 const int = (value: unknown) => typeof value === "number" && Number.isSafeInteger(value) ? value : undefined;
+
+/** Keep only the count. A malformed attachment must not hide the rest of a submission. */
+function countWorkImages(images: unknown): number {
+	if (!Array.isArray(images)) return 0;
+	let count = 0;
+	for (const image of images) {
+		try { preparePluginSubmissionImage(image); }
+		catch { continue; }
+		count++;
+	}
+	return count;
+}
 
 /** Protect existing transcript readers from malformed records, not from
  * missing optional evidence. Reject a bad structural row instead of shifting
@@ -330,7 +346,7 @@ export function projectSessionEvidence(record: ChatRecord): SessionEvidence | nu
 					if (outcome === "dismissed" && m.provider === "synthetic" && m.model === "synthetic-conclude") continue;
 					resultEvents.set(call.resultIndex, { ...position(call.result, call.resultIndex), ...toolMetadata(call), kind: "outcome", pose: active?.pose.position, outcome,
 						...(outcome === "dismissed" ? { dismissed: true } : { text: text(args?.verdict), rung: text(args?.rung), missClass: text(args?.missClass),
-							revealText: active?.solution ?? text(args?.solutionReveal) }) });
+							retest: bool(args?.retest), revealText: active?.solution ?? text(args?.solutionReveal) }) });
 					active = undefined;
 					continue;
 				}
@@ -338,18 +354,24 @@ export function projectSessionEvidence(record: ChatRecord): SessionEvidence | nu
 				const plugin = call.block.name !== PRACTICE_PROBLEM_TOOL && savedProblem ? readPluginProblemSnapshot(savedProblem) ?? undefined : undefined;
 				const input = plugin?.input ?? (call.block.name === PRACTICE_PROBLEM_TOOL ? obj(call.block.arguments) : undefined);
 				const statement = text(input?.statement);
-				if (!statement) continue;
-				active = { pose: call, solution: text(input?.modelSolution), plugin };
-				events.push({ ...call.position, ...toolMetadata(call), kind: "problem", text: statement });
+				if (!input || !statement) continue;
+				active = { pose: call, solution: text(input.modelSolution), plugin };
+				const { mode, target } = input;
+				events.push({ ...call.position, ...toolMetadata(call), kind: "problem", text: statement,
+					mode: mode === "recall" || mode === "discrimination" || mode === "composition" ? mode : undefined,
+					targets: Array.isArray(target) && target.length > 0 && target.every(text) ? [...target] : undefined });
 			}
 		} else if (m.role === "toolResult") {
 			const row = resultEvents.get(index);
 			if (row) events.push(row);
 		} else if (m.role === "custom") {
 			const details = obj(m.details);
-			if (m.customType === "practice-thinking" && text(details?.text)) {
+			if (m.customType === "practice-thinking") {
+				const work = text(details?.text);
+				const imageCount = countWorkImages(details?.images);
+				if (!work && !imageCount) continue;
 				const pose = active?.pose.block.id === details?.problemCallId ? active?.pose : undefined;
-				events.push({ ...position(m, index), kind: "work", text: string(details?.text), pose: pose?.position });
+				events.push({ ...position(m, index), kind: "work", text: work, imageCount, pose: pose?.position });
 			} else if (m.customType === "plugin-problem-submission" && active?.plugin) {
 				const plugin = active.plugin;
 				const saved = readPluginProblemSubmission(m.details);

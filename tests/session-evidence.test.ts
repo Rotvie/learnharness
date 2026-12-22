@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { projectSessionEvidence } from "../src/core/session-evidence.ts";
-import { concludedByDismissalPair } from "../src/core/native-messages.ts";
-import { assistedPractice, cuedCheck, dismissedPractice, incompleteChecks, legacyRecall, longThinking, pluginCheck, pluginPractice } from "./helpers/session-query-fixtures.ts";
+import { concludedByDismissalPair, newThinkingMessage } from "../src/core/native-messages.ts";
+import { assistedPractice, cuedCheck, dismissedPractice, incompleteChecks, legacyRecall, longThinking, photoPractice, pluginCheck, pluginPractice } from "./helpers/session-query-fixtures.ts";
 
 function project(record: Parameters<typeof projectSessionEvidence>[0]) {
 	const evidence = projectSessionEvidence(record);
@@ -63,6 +63,40 @@ test("binds practice work and final recorded judgment without exposing the solut
 	assert.match(end?.revealText ?? "", /rate is 30/);
 });
 
+test("practice keeps each handwritten submission without projecting image contents", () => {
+	const rows = project(photoPractice).events;
+	assert.deepEqual(rows.map(row => row.kind), ["problem", "work", "work", "outcome"]);
+	assert.deepEqual(rows.slice(1, 3).map(row => [row.text, row.imageCount, row.pose?.messageId]), [
+		[undefined, 1, "msg_photo_problem"], ["Both steps", 2, "msg_photo_problem"],
+	]);
+	assert.deepEqual(rows[0]?.targets, ["n1", "n2"]);
+	assert.equal(rows[0]?.mode, "composition");
+	assert.equal(rows[3]?.retest, false);
+	assert.doesNotMatch(JSON.stringify(rows), /iVBORw0KGgo|image\/png/);
+});
+
+test("blank work and invalid image blocks do not create attempts or suppress valid work", () => {
+	const blank = newThinkingMessage("call_practice_rates", "   ");
+	const invalid = { type: "image" as const, mimeType: "image/png", data: "" };
+	const messages = [...photoPractice.messages.slice(0, 2), blank,
+		newThinkingMessage("call_practice_rates", "", [invalid]),
+		newThinkingMessage("call_practice_rates", "Still thinking", [invalid])];
+	const rows = project({ ...photoPractice, messages }).events;
+	assert.deepEqual(rows.map(row => row.kind), ["problem", "work"]);
+	assert.equal(rows[1]?.text, "Still thinking");
+	assert.equal(rows[1]?.imageCount, 0);
+});
+
+test("failed practice calls do not publish targets, retest decisions or solutions", () => {
+	const [pose, ack, , , end, result] = photoPractice.messages;
+	assert.ok(pose && ack?.role === "toolResult" && end && result?.role === "toolResult");
+	assert.deepEqual(project({ ...photoPractice, messages: [pose, { ...ack, isError: true }] }).events, []);
+	const rows = project({ ...photoPractice, messages: [pose, ack, end, { ...result, isError: true }] }).events;
+	assert.deepEqual(rows.map(row => row.kind), ["problem"]);
+	assert.equal(rows[0]?.retest, undefined);
+	assert.equal(rows[0]?.revealText, undefined);
+});
+
 test("a later problem in the same assistant batch does not supply an earlier conclusion's reveal", () => {
 	const [pose, ack] = dismissedPractice.messages;
 	const [conclude, concludeAck] = assistedPractice.messages.slice(-2);
@@ -96,6 +130,8 @@ test("plugin evidence requires host-bound source records and excludes opaque fie
 	assert.match(check.events[0]?.text ?? "", /Which arrow/);
 	assert.match(check.events[1]?.thinking ?? "", /I followed the arrow/);
 	assert.match(practice.events[0]?.text ?? "", /Draw two rates/);
+	assert.equal(practice.events[0]?.mode, "composition");
+	assert.deepEqual(practice.events[0]?.targets, ["n3"]);
 	assert.match(practice.events[1]?.text ?? "", /The middle unit is seconds/);
 	assert.doesNotMatch(JSON.stringify([check, practice]), /Internal |unrevealed/);
 	const answer = pluginCheck.messages.at(-1)!;

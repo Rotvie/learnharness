@@ -2,7 +2,7 @@
 import type { AssistantMessage, ToolCall, ToolResultMessage } from "@earendil-works/pi-ai";
 import { Type } from "typebox";
 import type { ChatRecord } from "../../src/core/contracts/chat.ts";
-import type { LhMessage } from "../../src/core/native-messages.ts";
+import { newThinkingMessage, type LhMessage } from "../../src/core/native-messages.ts";
 import type { PluginProblemSnapshot } from "../../src/core/plugin-problems.ts";
 import type { PluginQuestionSnapshot } from "../../src/core/plugin-questions.ts";
 
@@ -121,6 +121,21 @@ export const assistedPractice: ChatRecord = {
 	kind: "practice",
 };
 
+const page = { type: "image" as const, mimeType: "image/png", data: "iVBORw0KGgo=" };
+export const photoPractice: ChatRecord = {
+	...record("chat_fixture_photos", "Handwritten solution", practiceStart, [
+		assistant("msg_photo_problem", practiceStart, call(problem.id, "problem", { ...problem.arguments, target: ["n1", "n2"] })),
+		result("msg_photo_ack", practiceStart, problem.id, problem.name, null),
+		{ ...newThinkingMessage(problem.id, "", [page]), id: "msg_page", timestamp: time(practiceStart, 1) },
+		{ ...newThinkingMessage(problem.id, "Both steps", [page, page]), id: "msg_steps", timestamp: time(practiceStart, 2) },
+		assistant("msg_photo_end", time(practiceStart, 3), call(conclusion.id, "conclude", {
+			outcome: "solved", verdict: "Proof OK", rung: null, missClass: null, retest: false,
+		})),
+		result("msg_photo_end_ack", time(practiceStart, 3), conclusion.id, conclusion.name, null),
+	], 2),
+	kind: "practice",
+};
+
 export const newSession = record("chat_fixture_new", "New session: comparing rates", currentStart, [
 	user("msg_new_open", currentStart, "I want to understand implicit differentiation."),
 ], 2);
@@ -177,7 +192,7 @@ export const pluginCheck = record("chat_fixture_plugin_check", "Diagram check", 
 
 const pluginProblem = {
 	protocolVersion: 1, problemId: "diagram-problem", pluginId: "fixture", typeId: "diagram", label: "Diagram", contractVersion: 1,
-	input: { statement: "Draw two rates that compose to give meters per minute.", mode: "composition", modelSolution: "The unrevealed plugin problem solution.",
+	input: { statement: "Draw two rates that compose to give meters per minute.", mode: "composition", target: ["n3"], modelSolution: "The unrevealed plugin problem solution.",
 		payload: { opaque: "Internal practice diagram specification" } },
 	problemSchema: pluginPayload, submissionSchema: pluginPayload, requiresSubmissionRefinement: false, requiresProcessing: false,
 } satisfies PluginProblemSnapshot;

@@ -6,7 +6,7 @@ import test from "node:test";
 import { createFauxCore, fauxAssistantMessage, fauxToolCall, getCurrentSystemPrompt, getCurrentTools } from "@earendil-works/pi-ai";
 import type { SessionGrepResult, SessionQueryResult } from "../src/core/session-evidence.ts";
 import { createQuerySessionsTool } from "../src/agent/tools/query-sessions.ts";
-import { assistedPractice, cuedCheck, legacyRecall, newSession } from "./helpers/session-query-fixtures.ts";
+import { assistedPractice, cuedCheck, dismissedPractice, legacyRecall, newSession, photoPractice, pluginPractice } from "./helpers/session-query-fixtures.ts";
 
 const data = await mkdtemp(path.join(tmpdir(), "lh-session-query-tool-"));
 process.env.LH_DATA_DIR = data;
@@ -159,4 +159,32 @@ test("running queries see fresh saves and original side and practice evidence", 
 	const extra = chatStore.createChat("Added after the previous SQL call");
 	const fresh = await querySavedSessions(`SELECT title FROM sessions WHERE session_id='${extra.id}'`);
 	assert.deepEqual(fresh.rows, [[extra.title]]);
+});
+
+test("SQL links photo submissions and outcomes by occurrence even when practice call IDs repeat", async t => {
+	const records = [
+		{ ...photoPractice, messages: [...photoPractice.messages, ...assistedPractice.messages] },
+		pluginPractice, dismissedPractice,
+	];
+	for (const record of records) {
+		const file = path.join(chats, `${record.id}.json`);
+		await writeFile(file, JSON.stringify(record));
+		t.after(() => rm(file, { force: true }));
+	}
+	const result = await querySavedSessions(`SELECT p.message_id, p.mode, p.targets_json, w.image_count, w.text, o.retest
+		FROM events p
+		LEFT JOIN events w ON w.kind='work' AND w.session_id=p.session_id
+			AND w.pose_message_index=p.message_index AND w.pose_part_index=p.part_index
+		LEFT JOIN events o ON o.kind='outcome' AND o.session_id=p.session_id
+			AND o.pose_message_index=p.message_index AND o.pose_part_index=p.part_index
+		WHERE p.kind='problem' AND p.session_id='${photoPractice.id}' ORDER BY w.message_index`);
+	assert.deepEqual(result.rows, [
+		["msg_photo_problem", "composition", '["n1","n2"]', 1, null, 0],
+		["msg_photo_problem", "composition", '["n1","n2"]', 2, "Both steps", 0],
+		["msg_problem", "composition", null, 0, "I get 10 from squaring. What do I do with the three?", null],
+		["msg_problem", "composition", null, 0, "The inner rate is 3, so the composite rate is 30.", null],
+	]);
+	const other = await querySavedSessions(`SELECT kind, mode, targets_json, retest FROM events
+		WHERE message_id IN ('msg_plugin_problem','msg_dismissed_problem') ORDER BY kind`);
+	assert.deepEqual(other.rows, [["outcome", null, null, null], ["problem", "composition", '["n3"]', null]]);
 });

@@ -23,7 +23,7 @@ function prepareMobileAction(saved: ChatRecord, body: Record<string, unknown>) {
 }
 const quiz = () => record([call("probe", { question: "Closest planet?", options: [{ label: "Venus", value: "venus" }, { label: "Mercury", value: "mercury" }], correctAnswer: "mercury", explanation: "SECRET_EXPLANATION" })]);
 const practice = () => record([
-	call("problem", { statement: "Add two and three", mode: "recall", modelSolution: "SECRET_SOLUTION" }),
+	call("problem", { statement: "Add two and three", mode: "recall", target: ["SECRET_TARGET"], modelSolution: "SECRET_SOLUTION" }),
 	result("problem"),
 ], "practice");
 
@@ -113,7 +113,7 @@ describe("mobile session projection and input authority", () => {
 		const dto = projectMobileSession(saved);
 		assert.equal(dto.pendingProblem?.statement, "Add two and three");
 		assert.equal(dto.canNext, false);
-		assert.ok(!JSON.stringify(dto).includes("SECRET_SOLUTION"));
+		assert.doesNotMatch(JSON.stringify(dto), /SECRET_SOLUTION|SECRET_TARGET/);
 		const action = prepareMobileAction(saved, { type: "thinking", problemCallId: "call1", text: "5" });
 		assert.ok(action.kind === "turn" && action.input.type === "thinking");
 		assert.throws(() => prepareMobileAction(saved, { type: "next" }), /between/);
@@ -122,7 +122,16 @@ describe("mobile session projection and input authority", () => {
 		assert.equal(after.pendingProblem, null);
 		assert.equal(after.canNext, true);
 		assert.ok(JSON.stringify(after).includes("SECRET_SOLUTION"));
+		assert.ok(after.messages.some(m => m.parts.some(p => p.type === "reveal" && p.feedback === "Good")));
 		assert.deepEqual(prepareMobileAction(concluded, { type: "next" }), { kind: "turn", input: { type: "next" } });
+	});
+	it("shows the native practice verdict and falls back to legacy feedback for a blank verdict", () => {
+		for (const [verdict, expected] of [["Proof OK", "Proof OK"], ["   ", "Legacy"]] as const) {
+			const saved = practice();
+			saved.messages.push(call("conclude", { outcome: "solved", verdict, feedback: "Legacy" }, "end", "assistant2"), result("conclude", "end"));
+			const reveal = projectMobileSession(saved).messages.flatMap(m => m.parts).find(p => p.type === "reveal");
+			assert.equal(reveal?.feedback, expected);
+		}
 	});
 	it("provides silent dismissal without model calls", () => {
 		const action = prepareMobileAction(quiz(), { type: "dismiss", toolCallId: "call1" });
