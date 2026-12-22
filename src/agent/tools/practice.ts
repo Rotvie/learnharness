@@ -15,6 +15,7 @@
  */
 
 import { Type, type Static } from "typebox";
+import { coldReviewSchema, normalizeColdReview, readColdReview } from "../../core/cold-practice.ts";
 import { practiceProblemInputSchema } from "../../core/practice-problems.ts";
 import type { AgentTool } from "@earendil-works/pi-agent-core";
 import { resolveTargetId } from "../../core/chains.ts";
@@ -61,13 +62,20 @@ export interface PracticeToolContext {
  *  this closure — the intra-turn truth the record cannot hold yet. */
 export interface PracticeGate {
 	problemActive: boolean;
+	nativeTargets?: string[];
 }
 
 /** Seed the turn's gate from the record (result-aware activeProblemOf —
  *  only a cleanly-posed problem counts). */
 export function createPracticeGate(ctx: PracticeToolContext): PracticeGate {
 	const record = ctx.chatStore.getChat(ctx.chatId);
-	return { problemActive: record ? activeProblemOf(record.messages) !== null : false };
+	const active = record && activeProblemOf(record.messages);
+	const targets = (active?.input as { target?: unknown } | undefined)?.target;
+	return {
+		problemActive: !!active,
+		...(!active?.pluginProblem && Array.isArray(targets) && targets.every(t => typeof t === "string")
+			? { nativeTargets: targets } : {}),
+	};
 }
 
 // ─── problem: the pose ───────────────────────────────────────────────────────
@@ -130,12 +138,14 @@ export function admitPracticeProblem(gate: PracticeGate, input: { target?: strin
 		if (unknown.length) return invalidInputResult(toolName, [`target ${JSON.stringify(unknown)} is not a known proposition — targets must be proposition ids from the session context; if the material is not in the map, omit target entirely`]);
 	}
 	gate.problemActive = true;
+	gate.nativeTargets = toolName === "problem" ? input.target : undefined;
 	return undefined;
 }
 
 // ─── conclude: the end of a problem ──────────────────────────────────────────
 
 export const concludeInputObject = Type.Object({
+	coldReview: Type.Optional(coldReviewSchema),
 	outcome: Type.Union(
 		[
 			Type.Literal("solved"),
@@ -180,12 +190,26 @@ export function concludeTool(gate: PracticeGate): AgentTool<typeof concludeInput
 			"explicit go-ahead (a *Next problem* message, or their own words asking for the next one). Between problems, " +
 			"answer their questions about the concluded one. Nothing may conclude unless a problem is active.",
 		parameters: concludeInputObject,
-		prepareArguments: (args: unknown) => healEncodedArguments(args, concludeInputObject) as never,
+		prepareArguments: (args: unknown) => {
+			const healed = healEncodedArguments(args, concludeInputObject);
+			if (!healed || typeof healed !== "object" || !("coldReview" in healed)) return healed as never;
+			const coldReview = normalizeColdReview(healed.coldReview);
+			if (coldReview === null) {
+				const copy = { ...healed } as Record<string, unknown>;
+				delete copy.coldReview;
+				return copy as never;
+			}
+			return (coldReview === healed.coldReview ? healed : { ...healed, coldReview }) as never;
+		},
 		executionMode: "sequential",
-		execute: async (_toolCallId, _input) => {
+		execute: async (_toolCallId, input) => {
 			if (!gate.problemActive) {
 				return invalidInputResult("conclude", ["no active problem to conclude — pose one first"]);
 			}
+			if (input.coldReview !== undefined && !readColdReview(input.coldReview, gate.nativeTargets)) {
+				return invalidInputResult("conclude", ["invalid coldReview — use version 1 and a primaryTarget from the active problem, or omit primaryTarget"]);
+			}
+			gate.nativeTargets = undefined;
 			gate.problemActive = false;
 			return concludeResult();
 		},

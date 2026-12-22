@@ -15,7 +15,7 @@ export type SavedEvidence = SessionEvidence & { id: string; title: string; kind:
 type WorkerReply<Result> = { type: "ready" | "limit" } | { type: "result"; result: Result } | { type: "error"; error: string };
 type Initialize = { type: "initialize"; sql: string; setup: SessionSqlSetup } | { type: "initialize_grep"; input: SessionGrepInput };
 type Request = Initialize | { type: "load"; batch: SessionSqlBatch | SavedEvidence } | { type: "query"; coverage: SessionQueryCoverage; scanFinished: boolean };
-const DEADLINE_MS = 5_000;
+export const DEADLINE_MS = 5_000;
 
 // Next can load separate copies of the runtime in different route bundles.
 // Share admission within the server and keep the slot until the child exits.

@@ -145,6 +145,8 @@ export interface AgentBuildOptions {
 	toolToggles?: EnabledTools;
 	/** Host read ports supplied together, only for main session turns. */
 	sessionMemory?: SessionMemory;
+	/** Private opening suggestion, never appended to saved messages. */
+	coldContext?: string;
 	/** Per-segment system-prompt override SWITCHES (the settings record's
 	 *  agent.prompts map, absent key = off — same keys the settings routes
 	 *  and effectivePromptSegments use). Provided → the prompt composes
@@ -346,9 +348,11 @@ function baseAgentOptions(kind: AgentKind, opts: AgentBuildOptions, tools: Agent
 	const problemTools = kind === "practice" && practice && opts.chatId
 		? pluginProblemTools(contributions?.problemTypes ?? [], opts.chatId, practice.gate, practice.graphNodes) : [];
 	// Never replace the builtin prompt or tools, or mutate an already-running Agent.
-	const systemPrompt = contributions?.instructions.length
-		? [builtinPrompt, ...contributions.instructions].join("\n\n---\n\n")
-		: builtinPrompt;
+	const systemPrompt = [
+		builtinPrompt,
+		...(kind === "practice" && memory && opts.coldContext ? [opts.coldContext] : []),
+		...(contributions?.instructions ?? []),
+	].join("\n\n---\n\n");
 	// Debug recorder (owner, 2026-10-04): raw provider events when
 	// LH_PROVIDER_EVENTS=1 and the caller handed a chatId; undefined is
 	// the normal no-observer path (tests, env-off).
