@@ -423,6 +423,19 @@ describe("practice prompt composition (own directory + the formatting appendix)"
 		assert.ok(prompt.indexOf("The agent") < prompt.indexOf("# The practice session"));
 	});
 
+	it("keeps the opt-in cold protocol after the default doctrine and out of teaching and diagnosis", () => {
+		const heading = "## Cold practice";
+		for (const memory of [false, true]) {
+			const prompt = composeInstructions("practice", {}, memory);
+			assert.ok(prompt.indexOf(heading) > prompt.indexOf("## Standing prohibitions"));
+			assert.equal(prompt.split(heading).length, 2);
+			assert.ok(prompt.indexOf(heading) < prompt.indexOf("## Formatting"));
+			for (const kind of ["teacher", "prober"] as const) {
+				assert.ok(!composeInstructions(kind, {}, memory).includes(heading));
+			}
+		}
+	});
+
 	it("the segment registry knows practice (override paths resolve)", () => {
 		assert.ok(allSegmentPaths().includes("practice/00-base.md"));
 		assert.ok(allSegmentPaths().includes("practice/10-doctrine.md"));
