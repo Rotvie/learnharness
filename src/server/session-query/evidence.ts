@@ -20,6 +20,7 @@ const setup: SessionSqlSetup = {
 			pose_message_index INTEGER, pose_part_index INTEGER, options_json TEXT, choices_json TEXT,
 			other_text TEXT, thinking TEXT, reading_thinking TEXT, correct INTEGER, dont_know INTEGER,
 			dismissed INTEGER, confidence INTEGER, reveal_text TEXT, outcome TEXT, rung TEXT, miss_class TEXT,
+			image_count INTEGER, mode TEXT, targets_json TEXT, retest INTEGER,
 			PRIMARY KEY (session_id, message_index, part_index)
 		) STRICT, WITHOUT ROWID;
 		CREATE TABLE side_messages (
@@ -29,7 +30,7 @@ const setup: SessionSqlSetup = {
 			PRIMARY KEY (session_id, thread_id, message_index)
 		) STRICT, WITHOUT ROWID;
 	`,
-	inserts: { sessions: inserts("sessions", 5), events: inserts("events", 27), side_messages: inserts("side_messages", 10) },
+	inserts: { sessions: inserts("sessions", 5), events: inserts("events", 31), side_messages: inserts("side_messages", 10) },
 };
 
 const flag = (value: boolean | undefined) => value === undefined ? null : Number(value);
@@ -66,6 +67,7 @@ async function* sqlBatches(signal: AbortSignal): AsyncGenerator<SessionSqlBatch 
 				row.pose?.messageIndex ?? null, row.pose?.partIndex ?? null, json(row.options), json(row.choices),
 				row.otherText ?? null, row.thinking ?? null, row.readingThinking ?? null, flag(row.correct), flag(row.dontKnow),
 				flag(row.dismissed), row.confidence ?? null, row.revealText ?? null, row.outcome ?? null, row.rung ?? null, row.missClass ?? null,
+				row.imageCount ?? null, row.mode ?? null, json(row.targets), flag(row.retest),
 			]),
 			side_messages: evidence.sideMessages.map(row => [
 				id, row.threadId, row.messageIndex, row.messageId, row.atMs, row.role, row.text,

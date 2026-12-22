@@ -157,7 +157,11 @@ function mobilePart(part: LhViewPart): MobilePart[] {
 	}
 	const input = object(part.input);
 	if (tool === PRACTICE_PROBLEM_TOOL && typeof input.statement === "string") return [{ type: "problem", statement: toolText(input.statement) }];
-	if (tool === "conclude" && part.state === "output-available" && typeof part.reveal === "string") return [{ type: "reveal", statement: toolText(string(object(part.problemInput).statement) ?? "Solution"), solution: toolText(part.reveal), ...(string(input.feedback) ? { feedback: toolText(String(input.feedback)) } : {}) }];
+	if (tool === "conclude" && part.state === "output-available" && typeof part.reveal === "string") {
+		const feedback = string(input.verdict)?.trim() || string(input.feedback)?.trim();
+		return [{ type: "reveal", statement: toolText(string(object(part.problemInput).statement) ?? "Solution"),
+			solution: toolText(part.reveal), ...(feedback ? { feedback: toolText(feedback) } : {}) }];
+	}
 	if (part.type === "image") return [{ type: "images", images: mobileImageKeys([part]) }];
 	if (part.type === "file") return [{ type: "artifact", title: "Attachment · view on your computer" }];
 	if (part.state === "output-error") return [{ type: "notice", text: "An activity could not finish. Open this session on your computer for details." }];
