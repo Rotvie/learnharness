@@ -20,6 +20,7 @@ import {
 	fauxAssistantMessage,
 	fauxText,
 	fauxToolCall,
+	getCurrentSystemPrompt,
 	type AssistantMessage,
 	type FauxResponseFactory,
 	type FauxResponseStep,
@@ -29,6 +30,8 @@ import type { PiEngine } from "../src/agent/models.ts";
 import { createPracticeAgent } from "../src/agent/teacher-agent.ts";
 import { handleChatRequest } from "../src/server/chat-handler.ts";
 import { runningTurn } from "../src/server/turn-runs.ts";
+import { projectMobileSession } from "../src/server/mobile-session-view.ts";
+import { projectSessionEvidence } from "../src/core/session-evidence.ts";
 import { chatStore } from "../src/store/chats.ts";
 import { activeProblemOf, needsContinuation } from "../src/core/index.ts";
 import { PATHS } from "../config.ts";
@@ -170,6 +173,60 @@ describe("practice flow (scripted model)", () => {
 		// The turn continued past conclude to the reveal text.
 		assert.ok(afterConclude.some((m) => (m as { role?: string }).role === "assistant" && JSON.stringify((m as { content?: unknown }).content).includes("Clean proof.")));
 		assert.equal(activeProblemOf(afterConclude), null);
+	});
+
+	it("keeps one cold problem open through a correction, a follow-up and a failed-response retry", async () => {
+		const chat = createPracticeChat("Test: cold practice");
+		const pose = {
+			statement: "Which point on y = x is closest to (4, 2)? Explain your choice of method.",
+			mode: "composition", target: ["projection-line"],
+			modelSolution: "The squared distance is 2(t - 3)^2 + 2, minimized at (3, 3).",
+		};
+		const followUp = "Why can't moving along the line in either direction bring you closer?";
+		const verdict = "After a hint you minimized both squared errors. You independently justified the minimum by orthogonality. Other distances remain untested.";
+		const { engine, calls } = scripted([
+			(context) => {
+				assert.match(getCurrentSystemPrompt(context.messages), /## Cold practice/);
+				return fauxAssistantMessage([fauxToolCall("problem", pose, { id: "cold" })], { stopReason: "toolUse" });
+			},
+			() => fauxAssistantMessage([fauxText("Your point is on the line. Is distance measured in only one coordinate?")]),
+			() => fauxAssistantMessage([fauxText(followUp)]),
+			() => fauxAssistantMessage([], { stopReason: "error", errorMessage: "fetch failed" }),
+			() => fauxAssistantMessage([fauxToolCall("conclude", {
+				outcome: "solvedWithHints", verdict, rung: "R1", missClass: "execution", retest: true,
+			}, { id: "cold-end" })], { stopReason: "toolUse" }),
+			() => fauxAssistantMessage([fauxText("That explains the geometry.")]),
+		]);
+		const factory = practiceFactory(chat.id, engine);
+		const send = (input: unknown) => drainTurn(post(chat.id, input), factory);
+		const submit = (text: string) => send({ type: "thinking", problemCallId: "cold", text });
+		const saved = () => chatStore.getChat(chat.id)!;
+		await send({ type: "text", text: "Quiero un problema en frío de álgebra lineal." });
+		await submit("I match the first coordinate and get (4, 4).");
+		await submit("Minimizing the sum of both squared errors gives (3, 3).");
+		const pending = projectMobileSession(saved());
+		assert.equal(pending.pendingProblem?.toolCallId, "cold");
+		assert.equal(pending.canNext, false);
+		assert.ok(pending.messages.some(m => m.parts.some(p => p.type === "text" && p.text === followUp)));
+		assert.doesNotMatch(JSON.stringify(pending), /projection-line|The squared distance/);
+
+		const defense = "The error (1, -1) is perpendicular to (1, 1), so any shift adds its squared length to the squared distance.";
+		await submit(defense);
+		assert.equal(activeProblemOf(saved().messages)?.toolCallId, "cold");
+		await send({ type: "retry" });
+		assert.ok(lastSaw(calls, defense));
+		const events = projectSessionEvidence(saved())!.events;
+		assert.deepEqual(events.map(e => e.kind), [
+			"learner_text", "problem", "work", "tutor_text", "work", "tutor_text", "work", "outcome", "tutor_text",
+		]);
+		const outcome = events.find(e => e.kind === "outcome")!;
+		assert.equal(outcome.outcome, "solvedWithHints");
+		assert.equal(outcome.retest, true);
+		assert.equal(outcome.revealText, pose.modelSolution);
+		const finished = projectMobileSession(saved());
+		assert.equal(finished.pendingProblem, null);
+		assert.equal(finished.canNext, true);
+		assert.ok(finished.messages.some(m => m.parts.some(p => p.type === "reveal" && p.feedback === verdict)));
 	});
 
 	it("a working-trace submission keeps the problem active", async () => {
