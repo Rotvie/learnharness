@@ -1,4 +1,5 @@
 import type { AssistantMessage, ToolCall, ToolResultMessage } from "@earendil-works/pi-ai";
+import { readColdReview, type ColdReviewV1 } from "./cold-practice.ts";
 import type { ChatRecord } from "./contracts/chat.ts";
 import { ANTIGRAVITY_PROVIDER, antigravityPoseErrorId } from "./contracts/antigravity.ts";
 import {
@@ -41,6 +42,7 @@ export interface SessionEvidenceEvent extends SourcePosition {
 	mode?: "recall" | "discrimination" | "composition";
 	targets?: string[];
 	retest?: boolean;
+	coldReview?: ColdReviewV1;
 }
 export interface SideEvidenceMessage {
 	threadId: string;
@@ -346,6 +348,7 @@ export function projectSessionEvidence(record: ChatRecord): SessionEvidence | nu
 					if (outcome === "dismissed" && m.provider === "synthetic" && m.model === "synthetic-conclude") continue;
 					resultEvents.set(call.resultIndex, { ...position(call.result, call.resultIndex), ...toolMetadata(call), kind: "outcome", pose: active?.pose.position, outcome,
 						...(outcome === "dismissed" ? { dismissed: true } : { text: text(args?.verdict), rung: text(args?.rung), missClass: text(args?.missClass),
+							coldReview: active && !active.plugin ? readColdReview(args?.coldReview, active.pose.block.arguments?.target) : undefined,
 							retest: bool(args?.retest), revealText: active?.solution ?? text(args?.solutionReveal) }) });
 					active = undefined;
 					continue;

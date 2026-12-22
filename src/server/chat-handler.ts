@@ -56,6 +56,8 @@ import { claimPreparingTurn, type TurnPreparation } from "./turn-preparation.ts"
 import { applyParkedDismissal } from "./dismissal-park.ts";
 import { sideConversationEntries } from "../core/side-chat.ts";
 import { sideChats, type SideChatService } from "./side-chat.ts";
+import { getGraph } from "../core/graph.ts";
+import { prepareColdPractice } from "./cold-practice.ts";
 import { savedSessionMemory } from "./session-query/evidence.ts";
 import { ANTIGRAVITY_SIDE_CONTEXT_BUDGET_ERROR, SIDE_CONTEXT_BUDGET_ERROR, nativeSideBudget, sideBudgetRetryDrops, sideContextWindow } from "./side-context-budget.ts";
 import { registerTurn, rememberTurnFailure, unregisterTurn } from "./turn-runs.ts";
@@ -453,8 +455,13 @@ export async function handleChatInput(
 	const modelIdForCompaction = `${conversationEngine.model.provider}:${conversationEngine.model.id}`;
 	const contextWindow = catalogContextLimits().get(modelIdForCompaction);
 	const thresholdTokens = effectiveThresholdTokens(effective.compaction?.thresholdTokens, contextWindow);
-	const systemPromptTokens = Math.ceil(composeInstructions(record.kind === "practice" ? "practice" : "teacher",
-		undefined, effective.agent.tools[QUERY_SESSIONS_TOOL] !== false).length / 4);
+	// Do the optional scan before final turn admission, never after the write-ahead.
+	const canReview = (settings: typeof effective) => settings.agent.tools[QUERY_SESSIONS_TOOL] !== false && graphToolsEnabled(settings);
+	const coldContext = record.kind === "practice" && input.type === "text" && !record.messages.length && canReview(effective)
+		? await prepareColdPractice(input.text, () => getGraph(stores.graphStore))
+		: undefined;
+	const systemPromptTokens = Math.ceil((composeInstructions(record.kind === "practice" ? "practice" : "teacher",
+		undefined, effective.agent.tools[QUERY_SESSIONS_TOOL] !== false).length + (coldContext?.length ?? 0)) / 4);
 	const estimateModel = effective.compaction.includeReasoning ? conversationEngine.model : undefined;
 	const nativeConversation = !buildAgent && conversation.provider === ANTIGRAVITY_PROVIDER;
 	const writeOptions = nativeConversation ? { nativeSettlement: true } : undefined;
@@ -795,6 +802,7 @@ export async function handleChatInput(
 	};
 	const requiredBatch = nativeAcp ? nativeAnswerBatch(record.messages, input, appends) : undefined;
 	const agentOpts: AgentBuildOptions = {
+		...(coldContext && !record.messages.length && canReview(effectiveSettings()) ? { coldContext } : {}),
 		pluginContributions,
 		engine,
 		callPurpose,
