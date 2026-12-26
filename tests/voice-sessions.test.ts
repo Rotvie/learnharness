@@ -1,0 +1,199 @@
+import assert from "node:assert/strict";
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, afterEach, beforeEach, describe, it } from "node:test";
+import type { LhMessage } from "../src/core/native-messages.ts";
+
+const temporary = mkdtempSync(join(tmpdir(), "lh-voice-"));
+process.env.LH_DATA_DIR = join(temporary, "data");
+process.env.LH_AUTH_FILE = join(temporary, "auth.json");
+const { readConversation, voiceAgentConfig, voiceBrief, voiceVariables } = await import("../src/core/voice.ts");
+const list = await import("../app/api/mobile/voice/route.ts");
+const one = await import("../app/api/mobile/voice/[id]/route.ts");
+const { stores } = await import("../src/server/stores.ts");
+const { createChat } = await import("../src/server/chats.ts");
+const realFetch = globalThis.fetch;
+const previousKey = process.env.ELEVENLABS_API_KEY;
+after(() => {
+	if (previousKey === undefined) delete process.env.ELEVENLABS_API_KEY; else process.env.ELEVENLABS_API_KEY = previousKey;
+	rmSync(temporary, { recursive: true, force: true });
+});
+
+const post = (body: unknown) => new Request("http://localhost/api/mobile/voice", { method: "POST", body: JSON.stringify(body) });
+const context = (id: string) => ({ params: Promise.resolve({ id }) });
+const folder = join(temporary, "data", "voice");
+
+type Reply = { status?: number; body?: unknown };
+let calls: { method: string; path: string; body: unknown }[] = [];
+let answer: (method: string, path: string) => Reply;
+const upstream = (method: string, path: string): Reply => {
+	if (path.startsWith("/v1/voices/add/")) return { body: { voice_id: "added" } };
+	if (path === "/v1/convai/agents/create") return { body: { agent_id: "agent_1" } };
+	if (path.startsWith("/v1/convai/conversation/token")) return { body: { token: "call-token" } };
+	return { status: 404, body: { detail: "none" } };
+};
+beforeEach(() => {
+	process.env.ELEVENLABS_API_KEY = "secret-key-value-123456789";
+	calls = [];
+	answer = upstream;
+	rmSync(folder, { recursive: true, force: true });
+	globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+		const url = new URL(String(input));
+		assert.equal(url.origin, "https://api.elevenlabs.io");
+		const method = init?.method ?? "GET", path = url.pathname + url.search;
+		calls.push({ method, path, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+		const reply = answer(method, path);
+		return Response.json(reply.body ?? {}, { status: reply.status ?? 200 });
+	}) as typeof fetch;
+});
+afterEach(() => { globalThis.fetch = realFetch; });
+
+const quiz = (id: string, nodeId: string, questionText: string, result: Record<string, unknown>): LhMessage[] => [
+	{ role: "assistant", content: [{ type: "toolCall", id, name: "quiz", arguments: { nodeId, question: questionText } }] },
+	{ role: "toolResult", toolCallId: id, toolName: "quiz", content: [{ type: "text", text: JSON.stringify(result) }], details: { questionText, dontKnow: result.dontKnow } },
+] as unknown as LhMessage[];
+
+async function begin(body: unknown = { topic: "PPO" }) {
+	const response = await list.POST(post(body));
+	assert.equal(response.status, 200, await response.clone().text());
+	return await response.json() as { id: string; topic: string; token: string; variables: Record<string, string> };
+}
+
+describe("voice brief", () => {
+	it("carries open mistakes, newest first, and drops concepts answered well later", () => {
+		const brief = voiceBrief([
+			...quiz("a", "rank", "What is rank?", { correct: false, thinking: "number of rows" }),
+			...quiz("b", "basis", "What is a basis?", { correct: false }),
+			...quiz("c", "basis", "Basis again?", { correct: true }),
+			...quiz("d", "ls", "Set up least squares", { dontKnow: true }),
+		]);
+		assert.deepEqual(brief.split("\n"), ["- No supo: Set up least squares", "- Falló: What is rank? Su razonamiento: number of rows"]);
+	});
+	it("cannot open a template variable from study text", () => {
+		assert.doesNotMatch(voiceBrief(quiz("a", "x", "{{secret__key}}", { correct: false })), /\{\{|\}\}/);
+		assert.doesNotMatch(voiceVariables("{{brief}}", "").opening, /\{\{|\}\}/);
+	});
+	it("survives malformed results and reports an empty history", () => {
+		const broken = [{ role: "toolResult", toolCallId: "z", toolName: "quiz", content: [{ type: "text", text: "not json" }] }] as unknown as LhMessage[];
+		assert.equal(voiceBrief(broken), "Sin errores recientes registrados.");
+	});
+});
+
+describe("agent definition", () => {
+	it("is private, keeps no recording and holds nothing about the learner", () => {
+		const config = voiceAgentConfig("v");
+		assert.equal(config.platform_settings.auth.enable_auth, true);
+		assert.equal(config.platform_settings.privacy.record_voice, false);
+		assert.equal(config.platform_settings.privacy.retention_days, 7);
+		assert.match(config.conversation_config.agent.prompt.prompt, /\{\{topic\}\}[\s\S]*\{\{brief\}\}/);
+	});
+});
+
+describe("voice routes", () => {
+	it("needs a key, and says so without calling out", async () => {
+		delete process.env.ELEVENLABS_API_KEY;
+		assert.equal((await (await list.GET()).json()).available, false);
+		const response = await list.POST(post({ topic: "PPO" }));
+		assert.equal(response.status, 503);
+		assert.equal(calls.length, 0);
+	});
+	it("creates the agent once and never sends the key or agent to the phone", async () => {
+		const first = await begin();
+		await begin({ topic: "GRPO" });
+		assert.equal(calls.filter(call => call.path === "/v1/convai/agents/create").length, 1);
+		assert.equal(first.token, "call-token");
+		assert.doesNotMatch(JSON.stringify(first), /secret-key|agent_1/);
+	});
+	it("creates the agent once for two calls at the same time", async () => {
+		await Promise.all([begin(), begin()]);
+		assert.equal(calls.filter(call => call.path === "/v1/convai/agents/create").length, 1);
+	});
+	it("keeps each call's notes out of the shared agent", async () => {
+		const chat = createChat("Linear Algebra");
+		stores.chatStore.saveMessages(chat.id, quiz("a", "rank", "What is rank?", { correct: false }));
+		const start = await begin({ chatId: chat.id });
+		assert.equal(start.topic, "Linear Algebra");
+		assert.match(start.variables.brief ?? "", /What is rank\?/);
+		assert.ok(calls.every(call => !JSON.stringify(call.body ?? "").includes("What is rank?")));
+	});
+	it("updates the agent when its definition changes, and replaces a deleted one", async () => {
+		await begin();
+		writeFileSync(join(folder, "agent.json"), JSON.stringify({ agentId: "agent_1", hash: "old" }));
+		calls = [];
+		answer = (method, path) => method === "PATCH" ? { body: {} } : upstream(method, path);
+		await begin();
+		assert.ok(calls.some(call => call.method === "PATCH" && call.path === "/v1/convai/agents/agent_1"));
+		let missing = true;
+		calls = [];
+		answer = (method, path) => {
+			if (path.includes("/token") && missing) { missing = false; return { status: 404 }; }
+			return upstream(method, path);
+		};
+		await begin();
+		assert.ok(calls.some(call => call.path === "/v1/convai/agents/create"));
+	});
+	it("falls back to a default voice when the account cannot add one", async () => {
+		answer = (method, path) => path.startsWith("/v1/voices/add/") ? { status: 402 } : upstream(method, path);
+		await begin();
+		const created = calls.find(call => call.path === "/v1/convai/agents/create")!.body as ReturnType<typeof voiceAgentConfig>;
+		assert.equal(created.conversation_config.tts.voice_id, "EXAVITQu4vr4xnSDxMaL");
+	});
+	it("explains a refused key and leaves no session behind", async () => {
+		answer = () => ({ status: 401 });
+		const response = await list.POST(post({ topic: "PPO" }));
+		assert.equal(response.status, 502);
+		assert.match((await response.json()).error, /refused the key/);
+		assert.ok(!existsSync(folder) || readdirSync(folder).every(name => !name.startsWith("voice_")));
+	});
+	it("rejects bad input", async () => {
+		assert.equal((await list.POST(post({ topic: "x".repeat(201) }))).status, 400);
+		assert.equal((await list.POST(post({}))).status, 400);
+		assert.equal((await list.POST(post({ chatId: "nope" }))).status, 404);
+		assert.equal((await one.GET(new Request("http://x"), context("../../auth"))).status, 404);
+		const { id } = await begin();
+		assert.equal((await one.POST(post({ conversationId: "../x" }), context(id))).status, 400);
+	});
+	it("saves the finished call once ElevenLabs has read it, even if the phone never said it ended", async () => {
+		const { id } = await begin();
+		assert.deepEqual((await (await list.GET()).json()).sessions, [], "a call that never connected is not listed");
+		await one.POST(post({ conversationId: "conv_1" }), context(id));
+		let state = "processing";
+		answer = (method, path) => path === "/v1/convai/conversations/conv_1" ? { body: {
+			status: state, metadata: { call_duration_secs: 95 },
+			transcript: [
+				{ role: "agent", message: "[warm] Hola", tool_calls: [{ tool_name: "show_on_screen", params_as_json: "{\"title\":\"Ratio\",\"markdown\":\"$r$\"}" }] },
+				{ role: "user", message: "..." },
+				{ role: "user", message: "Es un cociente" },
+			],
+			analysis: { data_collection_results: { understood: { value: "- El ratio compara políticas" }, unclear: { value: "Por qué se recorta\nVacío" } } },
+		} } : upstream(method, path);
+		assert.equal((await (await one.GET(new Request("http://x"), context(id))).json()).status, "active");
+		state = "done";
+		const saved = await (await one.GET(new Request("http://x"), context(id))).json();
+		assert.equal(saved.status, "done");
+		assert.equal(saved.busy, false);
+		assert.deepEqual(saved.turns, [{ role: "tutor", text: "Hola" }, { role: "learner", text: "Es un cociente" }]);
+		assert.deepEqual(saved.boards, [{ title: "Ratio", markdown: "$r$" }]);
+		assert.deepEqual([saved.understood, saved.unclear], [["El ratio compara políticas"], ["Por qué se recorta"]]);
+		assert.ok(!("conversationId" in saved));
+		calls = [];
+		await one.GET(new Request("http://x"), context(id));
+		assert.equal(calls.length, 0, "a finished call is final");
+		// A late report from the phone must not undo the recap.
+		const late = await (await one.POST(post({ conversationId: "conv_1", ended: true }), context(id))).json();
+		assert.equal(late.status, "done");
+		assert.equal((await one.POST(post({ conversationId: "conv_2" }), context(id))).status, 409);
+	});
+	it("writes only inside the voice folder", async () => {
+		const before = readdirSync(join(temporary, "data", "chats"));
+		await begin();
+		assert.deepEqual(readdirSync(join(temporary, "data", "chats")), before);
+		assert.doesNotMatch(readdirSync(folder).map(name => readFileSync(join(folder, name), "utf8")).join(), /secret-key|call-token/);
+	});
+});
+describe("reading a call", () => {
+	it("tolerates missing parts", () => {
+		assert.deepEqual(readConversation(null), { settled: false, seconds: 0, turns: [], boards: [], understood: [], unclear: [] });
+	});
+});
