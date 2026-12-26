@@ -86,6 +86,20 @@ export function liveCall(state: LiveCall, action: LiveEvent): LiveCall {
   return { ...state, turns: [...state.turns, next] };
 }
 
+/**
+ * Signals to the tutor are optional, but the SDK throws when the call is
+ * already over, and an error nobody catches closes the whole app. Returns
+ * whether the signal was sent.
+ */
+export function whileCalling(send: () => void): boolean {
+  try {
+    send();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function clock(seconds: number): string {
   const whole = Math.max(0, Math.floor(seconds));
   return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;

@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { clock, emptyCall, followUp, liveCall, spokenText } from "./voice";
+import {
+  clock,
+  emptyCall,
+  followUp,
+  liveCall,
+  spokenText,
+  whileCalling,
+} from "./voice";
 
 const say = (
   state = emptyCall,
@@ -53,7 +60,24 @@ test("boards are bounded and empty ones ignored", () => {
 test("mathematical brackets survive", () => {
   assert.equal(spokenText("el intervalo [0, 1]"), "el intervalo [0, 1]");
 });
+test("a signal after hanging up is dropped, not thrown", () => {
+  let sent = 0;
+  assert.equal(
+    whileCalling(() => sent++),
+    true,
+  );
+  assert.equal(
+    whileCalling(() => {
+      throw new Error("No active conversation. Call startSession() first.");
+    }),
+    false,
+  );
+  assert.equal(sent, 1);
+});
 test("clock and follow-up text", () => {
   assert.equal(clock(605), "10:05");
-  assert.match(followUp("PPO", ["el ratio", "el clip"]), /- el ratio\n- el clip/);
+  assert.match(
+    followUp("PPO", ["el ratio", "el clip"]),
+    /- el ratio\n- el clip/,
+  );
 });

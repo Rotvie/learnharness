@@ -30,8 +30,17 @@ import { Button, IconButton } from "../../components/Controls";
 import { Prose } from "../../components/Prose";
 import { VoiceMeter } from "../../components/VoiceMeter";
 import { useConnection } from "../../state/Connection";
-import { clock, emptyCall, liveCall, type VoiceStart } from "../../lib/voice";
+import {
+  clock,
+  emptyCall,
+  liveCall,
+  whileCalling,
+  type VoiceStart,
+} from "../../lib/voice";
 import { colors, ui } from "../../theme";
+
+const NOT_STARTED =
+  "The call could not start. Check your connection, and that your ElevenLabs account has minutes left.";
 
 export default function LiveVoiceScreen() {
   return (
@@ -48,12 +57,8 @@ function LiveCall() {
     chatId?: string;
   }>();
   const { request, status: computer } = useConnection();
-  const {
-    startSession,
-    endSession,
-    sendUserActivity,
-    sendContextualUpdate,
-  } = useConversationControls();
+  const { startSession, endSession, sendUserActivity, sendContextualUpdate } =
+    useConversationControls();
   const { status } = useConversationStatus();
   const { isSpeaking } = useConversationMode();
   const { setMuted } = useConversationInput();
@@ -61,6 +66,7 @@ function LiveCall() {
   const [title, setTitle] = useState(topic ?? "Voice");
   const [error, setError] = useState<string | null>(null);
   const [paused, setPaused] = useState(false);
+  const [ending, setEnding] = useState(false);
   const [transcript, setTranscript] = useState(false);
   const [board, setBoard] = useState<number | null>(null);
   const [seconds, setSeconds] = useState(0);
@@ -70,6 +76,8 @@ function LiveCall() {
   const connected = useRef(false);
   const left = useRef(false);
   const voice = useRef(0);
+  const spoken = useRef(false);
+  const hungUp = useRef(false);
 
   /** The recap screen reports the end, so it can wait for the computer. */
   const leave = useCallback((id: string | null, conversationId?: string) => {
@@ -116,13 +124,15 @@ function LiveCall() {
           conversationId = props.conversationId;
           setConversation(props.conversationId);
         },
-        onMessage: ({ message, role, event_id }) =>
+        onMessage: ({ message, role, event_id }) => {
+          spoken.current = true;
           dispatch({
             type: "message",
             role: role === "user" ? "learner" : "tutor",
             text: message,
             event: event_id,
-          }),
+          });
+        },
         onVadScore: ({ vadScore }) => {
           voice.current = vadScore;
         },
@@ -133,14 +143,22 @@ function LiveCall() {
             event: event.event_id,
           }),
         onDisconnect: () => {
-          if (connected.current) leave(start.id, conversationId);
+          if (!connected.current) return;
+          if (spoken.current || hungUp.current) {
+            leave(start.id, conversationId);
+            return;
+          }
+          // Connected and dropped before a word: there is nothing to recap.
+          connected.current = false;
+          setConversation(null);
+          setError(NOT_STARTED);
         },
         onError: (message) => {
           if (!connected.current)
             setError(
               /permission|denied|not allowed/i.test(message)
                 ? "Allow the microphone for LearnHarness in the Settings app."
-                : "The call could not start. Check your connection and try again.",
+                : NOT_STARTED,
             );
         },
       });
@@ -176,20 +194,29 @@ function LiveCall() {
 
   // While paused, activity signals keep the tutor from filling the silence.
   useEffect(() => {
-    if (!paused) return;
-    sendUserActivity();
-    const timer = setInterval(sendUserActivity, 1500);
+    if (!paused || ending) return;
+    const hold = () => {
+      if (!whileCalling(sendUserActivity)) clearInterval(timer);
+    };
+    const timer = setInterval(hold, 1500);
+    hold();
     return () => clearInterval(timer);
-  }, [paused, sendUserActivity]);
+  }, [paused, ending, sendUserActivity]);
 
   const togglePause = () => {
     const next = !paused;
-    setMuted(next);
-    if (next)
-      sendContextualUpdate("El estudiante pausó para pensar. Espera en silencio.");
-    setPaused(next);
+    const sent = whileCalling(() => {
+      setMuted(next);
+      if (next)
+        sendContextualUpdate(
+          "El estudiante pausó para pensar. Espera en silencio.",
+        );
+    });
+    if (sent) setPaused(next);
   };
   const end = () => {
+    hungUp.current = true;
+    setEnding(true);
     if (connected.current) endSession();
     else {
       endSession();
@@ -200,15 +227,17 @@ function LiveCall() {
   const live = status === "connected";
   const state = error
     ? "Not connected"
-    : !live
-      ? "Connecting"
-      : paused
-        ? "Paused"
-        : isSpeaking
-          ? "Speaking"
-          : call.turns.at(-1)?.role === "learner"
-            ? "Thinking"
-            : "Listening";
+    : ending
+      ? "Ending"
+      : !live
+        ? "Connecting"
+        : paused
+          ? "Paused"
+          : isSpeaking
+            ? "Speaking"
+            : call.turns.at(-1)?.role === "learner"
+              ? "Thinking"
+              : "Listening";
   const heard = useCallback(() => (paused ? 0 : voice.current), [paused]);
   const shown = board ?? call.boards.length - 1;
   const current = call.boards[shown];
@@ -351,11 +380,11 @@ function LiveCall() {
           icon={paused ? Play : Pause}
           label={paused ? "Resume" : "Think"}
           selected={paused}
-          disabled={!live}
+          disabled={!live || ending}
           large
           onPress={togglePause}
         />
-        <Control icon={X} label="End" onPress={end} />
+        <Control icon={X} label="End" disabled={ending} onPress={end} />
       </View>
     </SafeAreaView>
   );
