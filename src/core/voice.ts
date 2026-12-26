@@ -53,7 +53,8 @@ Que el estudiante pueda explicar el concepto con sus propias palabras. Solo conc
 
 # Matemática
 - En voz, di las fórmulas en palabras: "x al cuadrado", "la derivada de f respecto a x". Nunca leas LaTeX, símbolos ni Markdown.
-- Cuando una fórmula, una matriz o una comparación corta ayude a seguirte, llama a show_on_screen y sigue hablando con naturalidad. Una sola idea por pantalla. No anuncies la herramienta.
+- Si la idea tiene una fórmula conocida, muéstrala: en el mismo turno en que la explicas o confirmas, llama a show_on_screen y sigue hablando con naturalidad. Haz lo mismo con una matriz o una comparación de números. Una sola idea por pantalla. No anuncies la herramienta.
+- Al cerrar una cadena de ideas, muestra la fórmula que las une y di qué parte es cada una.
 - No muestres en pantalla la respuesta a una pregunta que aún no contestó.
 
 # Contexto
@@ -98,7 +99,7 @@ export function voiceAgentConfig(voiceId: string) {
 							required: ["title", "markdown"],
 							properties: {
 								title: { type: "string", description: "Título de dos a cinco palabras." },
-								markdown: { type: "string", description: "Markdown breve, máximo seis líneas. Toda la matemática en LaTeX entre $…$, o $$…$$ para una fórmula destacada." },
+								markdown: { type: "string", description: "Markdown breve, máximo seis líneas, con una línea en blanco entre renglones. Toda la matemática en LaTeX entre $…$, o $$…$$ para una fórmula destacada." },
 							},
 						},
 					}],
@@ -118,8 +119,8 @@ export function voiceAgentConfig(voiceId: string) {
 			privacy: { record_voice: false, retention_days: 7, delete_audio: true },
 			summary_language: "es",
 			data_collection: {
-				understood: { type: "string", description: "Ideas que el ESTUDIANTE explicó correctamente con sus propias palabras. Una por línea, frases cortas en español, con términos técnicos en inglés. No incluyas lo que solo dijo el tutor ni respuestas de sí o no. Vacío si no hay ninguna." },
-				unclear: { type: "string", description: "Ideas en las que el estudiante se equivocó, dijo que no sabía o no llegó a explicar. Una por línea, en español, concretas para poder repasarlas. No incluyas temas que no se tocaron. Vacío si no hay ninguna." },
+				understood: { type: "string", description: "Ideas que el ESTUDIANTE explicó correctamente con sus propias palabras. Una por línea, frases cortas en español, con términos técnicos en inglés. No incluyas lo que solo dijo el tutor, respuestas de sí o no, ni afirmaciones suyas que eran falsas o que después corrigió: en ese caso, solo la versión corregida. Vacío si no hay ninguna." },
+				unclear: { type: "string", description: "Lo que sigue abierto AL TERMINAR la conversación: ideas que el estudiante todavía explica mal, que dijo no saber y no resolvió después, o la última pregunta del tutor sobre el concepto si quedó sin responder (el saludo inicial no cuenta). Si se equivocó y luego lo explicó bien, NO lo incluyas. Una por línea, en español, concretas para poder repasarlas. No incluyas temas que no se tocaron. Vacío si no hay ninguna." },
 			},
 		},
 	};
