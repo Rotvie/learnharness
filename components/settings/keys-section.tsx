@@ -543,6 +543,25 @@ export function KeysSection({
 		}
 	}
 
+	const serviceKeyRow = (status: AuthKeyStatus) => (
+		<KeyTableRow
+			key={status.id}
+			hint={status.id === "DEEPSEEK_SEARCH_API_KEY" || status.id === "ELEVENLABS_API_KEY" ? status.info?.description : undefined}
+			label={status.info?.label ?? status.id}
+			docsUrl={status.info?.docsUrl}
+			status={status}
+			expanded={openRow === status.id}
+			onToggle={() => setOpenRow(openRow === status.id ? null : status.id)}
+			onSave={async (v) => {
+				const err = await saveKey(status.id, v);
+				if (!err) setOpenRow(null);
+				return err;
+			}}
+			onCancel={() => setOpenRow(null)}
+			onDelete={() => deleteKey(status.id)}
+			testid={`key-${status.id.toLowerCase()}`}
+		/>
+	);
 	return (
 		<div ref={editorScopeRef} className="contents">
 			<SettingsGroup label="Model API keys" testid="group-provider-keys">
@@ -664,26 +683,11 @@ export function KeysSection({
 					{(engine === "openai" || engine === "groq") && <p className="text-[11px] text-muted-foreground/70">Audio is sent to {engine === "openai" ? "OpenAI" : "Groq"} using your API key.</p>}
 				</>}
 			</SettingsGroup>
+			<SettingsGroup label="Voice" testid="group-voice">
+				{toolRows.filter(status => status.id === "ELEVENLABS_API_KEY").map(serviceKeyRow)}
+			</SettingsGroup>
 			<SettingsGroup label="Search" testid="group-search">
-				{toolRows.filter(status => status.id !== "DEEPGRAM_API_KEY").map((status) => (
-					<KeyTableRow
-						key={status.id}
-						hint={status.id === "DEEPSEEK_SEARCH_API_KEY" ? status.info?.description : undefined}
-						label={status.info?.label ?? status.id}
-						docsUrl={status.info?.docsUrl}
-						status={status}
-						expanded={openRow === status.id}
-						onToggle={() => setOpenRow(openRow === status.id ? null : status.id)}
-						onSave={async (v) => {
-							const err = await saveKey(status.id, v);
-							if (!err) setOpenRow(null);
-							return err;
-						}}
-						onCancel={() => setOpenRow(null)}
-						onDelete={() => deleteKey(status.id)}
-						testid={`key-${status.id.toLowerCase()}`}
-					/>
-				))}
+				{toolRows.filter(status => status.id !== "DEEPGRAM_API_KEY" && status.id !== "ELEVENLABS_API_KEY").map(serviceKeyRow)}
 			</SettingsGroup>
 
 		</div>

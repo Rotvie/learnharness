@@ -17,6 +17,7 @@ import {
   Settings2,
   BookOpen,
   MessageCircle,
+  Mic,
 } from "lucide-react-native";
 import { usePolling } from "../state/usePolling";
 import { useConnection } from "../state/Connection";
@@ -63,13 +64,21 @@ export default function SessionsScreen() {
         <Text accessibilityRole="header" style={ui.title}>
           Sessions
         </Text>
-        <IconButton
-          icon={Plus}
-          label={demo ? "About example sessions" : "New session"}
-          testID="new-session-button"
-          active
-          onPress={() => router.push("/new")}
-        />
+        <View style={ui.row}>
+          <IconButton
+            icon={Mic}
+            label="Talk with your tutor"
+            testID="voice-button"
+            onPress={() => router.push("/voice")}
+          />
+          <IconButton
+            icon={Plus}
+            label={demo ? "About example sessions" : "New session"}
+            testID="new-session-button"
+            active
+            onPress={() => router.push("/new")}
+          />
+        </View>
       </View>
       <View style={styles.filters}>
         {(

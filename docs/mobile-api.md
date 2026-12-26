@@ -29,6 +29,28 @@ Creation preserves the desktop's per-session strong-model default. No model
 configuration, credential administration, generic filesystem access, deletion
 or plugin administration is exposed by this API.
 
+## Voice
+
+A voice session is a spoken conversation about one concept. ElevenLabs Agents
+runs it, and audio goes straight between the phone and ElevenLabs. The desktop
+keeps the API key, owns the agent and mints one call token at a time.
+
+- `GET /api/mobile/voice` → `{available,sessions:[{id,topic,startedAt,status,seconds}]}`.
+  `available` is false without an ElevenLabs key.
+- `POST /api/mobile/voice`, body `{topic?,chatId?}` (one is required) →
+  `{id,topic,token,variables}`. With `chatId`, the variables carry that session's
+  recent mistakes.
+- `POST /api/mobile/voice/:id`, body `{conversationId?,ended?}`: the phone reports
+  the call's id once connected, and its end.
+- `GET /api/mobile/voice/:id` → the record: `status` (`active`, `processing`,
+  `done` or `lost`), `turns`, `boards`, `understood`, `unclear`, `busy`.
+
+The desktop reads the finished call back from ElevenLabs by its id, so a phone
+that stops mid-call loses nothing if it reported the id. ElevenLabs keeps the
+transcript for 7 days and no audio. Records live in `voice/` in the data folder.
+They never enter the graph, and open points reach a study session only when the
+learner sends them.
+
 ## Snapshot
 
 ```ts

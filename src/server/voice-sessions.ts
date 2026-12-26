@@ -1,0 +1,181 @@
+/** Voice sessions for the paired phone. This computer keeps the ElevenLabs key,
+ * owns the agent and mints one short-lived token per call; audio goes straight
+ * from the phone to ElevenLabs. The finished call is read back by its id, so a
+ * phone that dies mid-call loses nothing. */
+import { createHash, randomUUID } from "node:crypto";
+import { readConversation, voiceAgentConfig, voiceBrief, voiceVariables, VOICE_TOPIC_LIMIT, type VoiceRecord } from "../core/voice.ts";
+import { voiceStore } from "../store/voice.ts";
+import { getChat } from "./chats.ts";
+import { keyValue } from "./keys.ts";
+
+const API = "https://api.elevenlabs.io";
+/** "David": Latin American Spanish, made for step-by-step teaching. */
+const VOICE = { id: "dQ0C8BEdKF2odmELvNee", owner: "2d6237506f7d86cc72d7d8f454f94d0760c71ca60d3d7ffa7cc72c1f35227db3", name: "LearnHarness tutor" };
+/** One of ElevenLabs' default voices, for accounts that cannot add library voices. */
+const FALLBACK_VOICE = "EXAVITQu4vr4xnSDxMaL";
+const NO_STORE = { headers: { "Cache-Control": "no-store" } };
+
+class VoiceError extends Error {
+	constructor(message: string, readonly status: number, readonly upstream?: number) { super(message); }
+}
+async function api(method: string, route: string, body?: unknown): Promise<Record<string, unknown>> {
+	const key = keyValue("ELEVENLABS_API_KEY");
+	if (!key) throw new VoiceError("Add your ElevenLabs key on the computer: Settings → Providers.", 503);
+	let response: Response;
+	try {
+		response = await fetch(`${API}${route}`, {
+			method, signal: AbortSignal.timeout(20_000),
+			headers: { "xi-api-key": key, "content-type": "application/json" },
+			...(body === undefined ? {} : { body: JSON.stringify(body) }),
+		});
+	} catch { throw new VoiceError("The computer could not reach ElevenLabs. Check its internet connection.", 502); }
+	if (response.ok) return await response.json().catch(() => ({})) as Record<string, unknown>;
+	const detail = (await response.text()).slice(0, 500);
+	console.error(`[voice] ElevenLabs ${method} ${route.split("?")[0]} ${response.status}: ${detail}`);
+	const reason = response.status === 401 ? "ElevenLabs refused the key. Check it, and its ElevenAgents permission, on the computer."
+		: response.status === 402 || /quota|credit/i.test(detail) ? "Your ElevenLabs minutes have run out."
+			: response.status === 429 ? "ElevenLabs is busy. Try again in a moment."
+				: `ElevenLabs could not do this (${response.status}).`;
+	throw new VoiceError(reason, 502, response.status);
+}
+async function respond(run: () => Promise<Response>): Promise<Response> {
+	try { return await run(); }
+	catch (error) {
+		if (error instanceof VoiceError) return Response.json({ error: error.message }, { status: error.status });
+		throw error;
+	}
+}
+
+async function chooseVoice(): Promise<string> {
+	try {
+		const added = await api("POST", `/v1/voices/add/${VOICE.owner}/${VOICE.id}`, { new_name: VOICE.name });
+		return typeof added.voice_id === "string" ? added.voice_id : VOICE.id;
+	} catch (error) {
+		if (error instanceof VoiceError && error.upstream) return FALLBACK_VOICE;
+		throw error;
+	}
+}
+let preparing: Promise<string> | null = null;
+/** Creates the agent once, and updates it when this app's definition changes. */
+function ensureAgent(): Promise<string> {
+	preparing ??= (async () => {
+		const hash = createHash("sha256").update(JSON.stringify([voiceAgentConfig(""), VOICE])).digest("hex");
+		const saved = voiceStore.agent();
+		if (saved?.hash === hash) return saved.agentId;
+		const config = voiceAgentConfig(await chooseVoice());
+		let agentId = saved?.agentId;
+		if (agentId) {
+			try { await api("PATCH", `/v1/convai/agents/${agentId}`, config); }
+			catch (error) {
+				if (!(error instanceof VoiceError) || error.upstream !== 404) throw error;
+				agentId = undefined;
+			}
+		}
+		if (!agentId) {
+			const created = await api("POST", "/v1/convai/agents/create", config);
+			if (typeof created.agent_id !== "string") throw new VoiceError("ElevenLabs did not create the tutor.", 502);
+			agentId = created.agent_id;
+		}
+		voiceStore.saveAgent({ agentId, hash });
+		return agentId;
+	})().finally(() => { preparing = null; });
+	return preparing;
+}
+async function mintToken(): Promise<string> {
+	const mint = async () => api("GET", `/v1/convai/conversation/token?agent_id=${encodeURIComponent(await ensureAgent())}`);
+	let minted: Record<string, unknown>;
+	try { minted = await mint(); }
+	catch (error) {
+		// The agent was deleted on ElevenLabs, or the key now belongs to another account.
+		if (!(error instanceof VoiceError) || error.upstream !== 404) throw error;
+		voiceStore.saveAgent({ agentId: voiceStore.agent()?.agentId ?? "", hash: "" });
+		minted = await mint();
+	}
+	if (typeof minted.token !== "string") throw new VoiceError("ElevenLabs returned no call token.", 502);
+	return minted.token;
+}
+
+export function listVoiceSessions(): Response {
+	return Response.json({
+		available: Boolean(keyValue("ELEVENLABS_API_KEY")),
+		sessions: voiceStore.list().filter(record => record.conversationId)
+			.map(({ id, topic, startedAt, status, seconds }) => ({ id, topic, startedAt, status, seconds })),
+	}, NO_STORE);
+}
+export function startVoiceSession(request: Request): Promise<Response> {
+	return respond(async () => {
+		const body = await request.json().catch(() => null) as { topic?: unknown; chatId?: unknown } | null;
+		const typed = typeof body?.topic === "string" ? body.topic.trim() : "";
+		if (!body || typed.length > VOICE_TOPIC_LIMIT || (body.chatId !== undefined && typeof body.chatId !== "string")) throw new VoiceError(`Expected a topic of up to ${VOICE_TOPIC_LIMIT} characters or a session.`, 400);
+		const chat = typeof body.chatId === "string" ? getChat(body.chatId) : null;
+		if (typeof body.chatId === "string" && !chat) throw new VoiceError("Session not found.", 404);
+		const topic = typed || chat?.title || "";
+		if (!topic) throw new VoiceError("Choose a topic to talk about.", 400);
+		const token = await mintToken();
+		const record: VoiceRecord = {
+			version: 1, id: `voice_${randomUUID().replaceAll("-", "")}`, topic, chatId: chat?.id ?? null,
+			startedAt: new Date().toISOString(), conversationId: null, status: "active",
+			seconds: 0, turns: [], boards: [], understood: [], unclear: [],
+		};
+		voiceStore.prune(Date.now() - 86_400_000);
+		voiceStore.save(record);
+		return Response.json({ id: record.id, topic, token, variables: voiceVariables(topic, chat ? voiceBrief(chat.messages) : "Tema libre: no hay notas.") }, NO_STORE);
+	});
+}
+
+const reading = new Map<string, Promise<VoiceRecord>>();
+/** Brings the finished call home. Safe to repeat: a settled record is final. */
+function settle(record: VoiceRecord): Promise<VoiceRecord> {
+	const running = reading.get(record.id);
+	if (running) return running;
+	const run = (async () => {
+		if (!record.conversationId || record.status === "done" || record.status === "lost") return record;
+		let result: ReturnType<typeof readConversation>;
+		try { result = readConversation(await api("GET", `/v1/convai/conversations/${encodeURIComponent(record.conversationId)}`)); }
+		catch (error) {
+			// Fresh calls can take a moment to appear; old ones were deleted by retention.
+			const old = Date.now() - Date.parse(record.startedAt) > 86_400_000;
+			if (!(error instanceof VoiceError) || error.upstream !== 404 || !old) return record;
+			const lost = { ...record, status: "lost" as const };
+			voiceStore.save(lost);
+			return lost;
+		}
+		const { settled, ...content } = result;
+		if (!settled) return record;
+		const done: VoiceRecord = { ...record, ...content, status: "done" };
+		voiceStore.save(done);
+		return done;
+	})().finally(() => reading.delete(record.id));
+	reading.set(record.id, run);
+	return run;
+}
+const view = (record: VoiceRecord) => {
+	const { version: _version, conversationId: _conversation, ...rest } = record;
+	// `busy` makes the phone poll faster while the recap is being written.
+	return Response.json({ ...rest, busy: record.status === "processing" }, NO_STORE);
+};
+export function getVoiceSession(id: string): Promise<Response> {
+	return respond(async () => {
+		const record = voiceStore.get(id);
+		if (!record) throw new VoiceError("Voice session not found.", 404);
+		return view(await settle(record));
+	});
+}
+/** The phone reports two facts: the call's id once connected, and that it ended. */
+export function updateVoiceSession(id: string, request: Request): Promise<Response> {
+	return respond(async () => {
+		const record = voiceStore.get(id);
+		if (!record) throw new VoiceError("Voice session not found.", 404);
+		const body = await request.json().catch(() => null) as { conversationId?: unknown; ended?: unknown } | null;
+		const conversationId = body?.conversationId;
+		if (!body || (conversationId !== undefined && (typeof conversationId !== "string" || !/^[A-Za-z0-9_-]{1,128}$/.test(conversationId)))) throw new VoiceError("Expected the call id.", 400);
+		if (conversationId && record.conversationId && conversationId !== record.conversationId) throw new VoiceError("This session already has a call.", 409);
+		const next: VoiceRecord = {
+			...record,
+			conversationId: typeof conversationId === "string" ? conversationId : record.conversationId,
+			status: body.ended === true && record.status === "active" ? "processing" : record.status,
+		};
+		voiceStore.save(next);
+		return view(next);
+	});
+}
