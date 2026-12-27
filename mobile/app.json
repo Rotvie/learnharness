@@ -16,7 +16,8 @@
         "NSAppTransportSecurity": {
           "NSAllowsLocalNetworking": true,
           "NSAllowsArbitraryLoads": true
-        }
+        },
+        "UIBackgroundModes": ["audio"]
       },
       "requireFullScreen": false
     },
@@ -46,13 +47,14 @@
         {
           "photosPermission": "Attach photos of your written work to your answers.",
           "cameraPermission": "Scan your computer's pairing code and photograph your written work.",
-          "microphonePermission": "Dictate messages and answers in LearnHarness."
+          "microphonePermission": "Dictate messages and answers, and talk with your voice tutor."
         }
       ],
+      "@livekit/react-native-expo-plugin",
       [
         "expo-speech-recognition",
         {
-          "microphonePermission": "Dictate messages and answers in LearnHarness.",
+          "microphonePermission": "Dictate messages and answers, and talk with your voice tutor.",
           "speechRecognitionPermission": "Turn your spoken words into editable text."
         }
       ]

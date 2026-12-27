@@ -1,0 +1,161 @@
+/** Words on screen in step with the voice. ElevenLabs sends, with each piece
+ * of audio, when every character is said. Pieces arrive faster than they are
+ * heard, so they are queued on one clock. If a call brings no timing, the
+ * words advance at the voice's usual pace instead. */
+
+/** Letters per second of the tutor's voice, when nothing better is known. */
+export const PACE = 14;
+/** From the data arriving to its sound leaving the speaker. */
+const DELAY_MS = 200;
+
+export interface Timing {
+  chars: string[];
+  char_start_times_ms: number[];
+  char_durations_ms: number[];
+}
+interface Speech {
+  /** When each letter is said, on the phone's clock. */
+  letters: number[];
+  start: number;
+  /** End of everything received so far. */
+  end: number;
+  /** An expression mark such as [warm] left open by the last piece. */
+  mark: boolean;
+}
+export interface Captions {
+  speeches: Map<number, Speech>;
+}
+export const newCaptions = (): Captions => ({ speeches: new Map() });
+
+const LETTER = /[\p{L}\p{N}]/u;
+const KEPT = 4;
+
+/** Adds one piece of audio to the reply `event`. */
+export function hear(
+  captions: Captions,
+  event: number,
+  timing: Timing | undefined,
+  now: number,
+): void {
+  if (!timing?.chars.length) return;
+  let speech = captions.speeches.get(event);
+  if (!speech) {
+    // A reply never overlaps the one before it.
+    const busy = Math.max(
+      0,
+      ...[...captions.speeches.values()].map(({ end }) => end),
+    );
+    const start = Math.max(now + DELAY_MS, busy);
+    speech = { letters: [], start, end: start, mark: false };
+    captions.speeches.set(event, speech);
+    if (captions.speeches.size > KEPT)
+      captions.speeches.delete(captions.speeches.keys().next().value!);
+  }
+  // The network fell behind the voice: what comes now has not been heard yet.
+  const from = speech.end < now ? now + DELAY_MS : speech.end;
+  let end = from;
+  timing.chars.forEach((char, index) => {
+    const at = from + (timing.char_start_times_ms[index] ?? 0);
+    end = Math.max(end, at + (timing.char_durations_ms[index] ?? 0));
+    if (char === "[") speech.mark = true;
+    else if (char === "]") speech.mark = false;
+    else if (!speech.mark && LETTER.test(char)) speech.letters.push(at);
+  });
+  speech.end = end;
+}
+
+/** The learner spoke over the tutor: nothing more of it will be heard. */
+export function hush(captions: Captions, now: number): void {
+  for (const speech of captions.speeches.values()) {
+    speech.letters = speech.letters.filter((at) => at <= now);
+    speech.end = Math.min(speech.end, now);
+  }
+}
+
+/** How many letters of the reply were said by now. Null: no timing for it. */
+export function lettersSaid(
+  captions: Captions,
+  event: number,
+  now: number,
+): number | null {
+  const speech = captions.speeches.get(event);
+  if (!speech) return null;
+  let count = 0;
+  while (count < speech.letters.length && speech.letters[count] <= now) count++;
+  return count;
+}
+
+/** Where in the text its first `letters` letters end, at a word's end: a word
+ * lights up as it starts. */
+export function spokenUntil(text: string, letters: number): number {
+  if (letters <= 0) return 0;
+  let seen = 0;
+  let at = 0;
+  for (const char of text) {
+    if (LETTER.test(char)) {
+      if (seen === letters) break;
+      seen++;
+    }
+    at += char.length;
+  }
+  while (at < text.length && !/\s/.test(text[at])) at++;
+  return at;
+}
+export const letterCount = (text: string) =>
+  [...text].filter((char) => LETTER.test(char)).length;
+
+const LONG = 150;
+/** Splits a reply into what fits on screen at once: whole sentences, and long
+ * ones at a comma. Each part knows where it starts in the text. */
+export function phrases(source: string): { from: number; text: string }[] {
+  const parts: { from: number; text: string }[] = [];
+  const add = (from: number, to: number) => {
+    const text = source.slice(from, to);
+    const last = parts.at(-1);
+    // Very short sentences ("Exacto.") stay with the next one.
+    if (last && (!text.trim() || last.text.trim().length < 24))
+      last.text += text;
+    else parts.push({ from, text });
+  };
+  let from = 0;
+  for (const match of source.matchAll(/[.!?…]+["»”)]*(?=\s)|\n+/g)) {
+    const to = match.index! + match[0].length;
+    split(from, to);
+    from = to;
+  }
+  split(from, source.length);
+  return parts;
+
+  function split(start: number, end: number) {
+    while (end - start > LONG) {
+      const piece = source.slice(start, end);
+      // The comma nearest the middle, so no piece is left with two words.
+      const cuts = [...piece.matchAll(/[,;:](?=\s)/g)]
+        .map((match) => match.index! + 1)
+        .filter((cut) => cut > 40 && cut < piece.length - 40 && cut <= LONG);
+      if (!cuts.length) break;
+      const middle = Math.min(LONG, piece.length / 2);
+      const cut = cuts.reduce((best, next) =>
+        Math.abs(next - middle) < Math.abs(best - middle) ? next : best,
+      );
+      add(start, start + cut);
+      start += cut;
+    }
+    add(start, end);
+  }
+}
+
+/** What to show of a reply when `spoken` characters of it were said. */
+export function phraseAt(text: string, spoken: number) {
+  const parts = phrases(text);
+  const index = Math.max(
+    0,
+    parts.findLastIndex((part) => part.from < Math.max(1, spoken)),
+  );
+  const part = parts[index] ?? { from: 0, text };
+  // Leading blanks belong to the sentence before.
+  const lead = part.text.length - part.text.trimStart().length;
+  const shown = part.text.trim();
+  const said = Math.min(shown.length, Math.max(0, spoken - part.from - lead));
+  return { said: shown.slice(0, said), coming: shown.slice(said) };
+}

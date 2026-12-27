@@ -9,8 +9,9 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { useLocalSearchParams } from "expo-router";
-import { Header, Button, Notice } from "../../components/Controls";
+import { router, useLocalSearchParams } from "expo-router";
+import { Mic } from "lucide-react-native";
+import { Header, Button, IconButton, Notice } from "../../components/Controls";
 import { ConnectionBanner } from "../../components/ConnectionBanner";
 import { Composer } from "../../components/Composer";
 import { QuestionCard } from "../../components/QuestionCard";
@@ -133,7 +134,21 @@ export default function SessionScreen() {
         // Touches bubble here from every control and from scrolling.
         onTouchStart={noteActivity}
       >
-        <Header title={data?.title ?? "Session"} />
+        <Header
+          title={data?.title ?? "Session"}
+          right={
+            !demo && data?.kind === "teach" ? (
+              <IconButton
+                icon={Mic}
+                label="Talk about this session"
+                testID="session-voice-button"
+                onPress={() =>
+                  router.push({ pathname: "/voice", params: { chatId: id } })
+                }
+              />
+            ) : undefined
+          }
+        />
         <ConnectionBanner />
         <FlatList
           testID="session-transcript"

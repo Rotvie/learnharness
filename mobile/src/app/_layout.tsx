@@ -60,6 +60,13 @@ export default function RootLayout() {
               <Stack.Screen name="new" />
               <Stack.Screen name="session/[id]" />
               <Stack.Screen name="pair" />
+              <Stack.Screen name="voice/index" />
+              {/* A swipe back must not hang up by accident. */}
+              <Stack.Screen
+                name="voice/live"
+                options={{ gestureEnabled: false }}
+              />
+              <Stack.Screen name="voice/[id]" />
             </Stack>
           </View>
         </View>

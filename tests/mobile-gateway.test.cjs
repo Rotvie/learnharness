@@ -65,6 +65,7 @@ test('URL allowlist rejects traversal, alternate methods, query and external ori
   for(const path of ['/api/settings','/api/mobile/chats/../settings','/api/mobile/chats/%2e%2e','https://bad/api/mobile/chats','/api/mobile/chats?token=x','/api/mobile/chats/id/stream'])assert.equal(allowedRequest('GET',path),false);
   const image='/api/mobile/chats/chat_1/images/'+'a'.repeat(32);assert.equal(allowedRequest('GET',image),true);assert.equal(allowedRequest('POST',image),false);assert.equal(allowedRequest('GET',image+'/x'),false);
   assert.equal(allowedRequest('DELETE','/api/mobile/chats'),false);assert.equal(allowedRequest('POST','/api/mobile/chats/chat_1'),true);
+  assert.equal(allowedRequest('GET','/api/mobile/voice'),true);assert.equal(allowedRequest('POST','/api/mobile/voice/voice_1'),true);assert.equal(allowedRequest('DELETE','/api/mobile/voice/voice_1'),false);assert.equal(allowedRequest('GET','/api/mobile/voice/voice_1/agent'),false);assert.equal(allowedRequest('GET','/api/mobile/voices'),false);
 });
 test('test launch requires paired absolute overrides and rejects live profile aliases',t=>{
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'lh-mobile-launch-'));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));

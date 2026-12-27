@@ -44,6 +44,8 @@ test("production Expo transport pairs and reconnects to actual desktop gateway",
 	assert.deepEqual(await client.request("POST", "/api/mobile/activity", { chatId: "hello" }), { ok: true });
 	assert.equal(JSON.parse(readFileSync(join(directory, "mobile-activity.jsonl"), "utf8")).chatId, "hello");
 	assert.equal(received.length, 2);
+	assert.deepEqual(await client.request("POST", "/api/mobile/voice", { topic: "PPO" }), { id: "created" });
+	assert.deepEqual(await client.request("POST", "/api/mobile/voice/voice_1", { ended: true }), { id: "created" });
 	client.disconnect();
 	await assert.rejects(client.connect(code), /rejected/i);
 	await client.connect(saved);

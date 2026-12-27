@@ -24,7 +24,7 @@ function addresses() {
 }
 function allowedRequest(method, route) {
   if (method === 'GET' && typeof route === 'string' && /^\/api\/mobile\/chats\/[A-Za-z0-9_-]{1,128}\/images\/[a-f0-9]{32}$/.test(route)) return true;
-  return ['GET', 'POST'].includes(method) && typeof route === 'string' && /^\/api\/mobile\/chats(?:\/[A-Za-z0-9_-]{1,128})?$/.test(route);
+  return ['GET', 'POST'].includes(method) && typeof route === 'string' && /^\/api\/mobile\/(?:chats|voice)(?:\/[A-Za-z0-9_-]{1,128})?$/.test(route);
 }
 const ACTIVITY_ROUTE = '/api/mobile/activity';
 function secureWrite(file, value) {

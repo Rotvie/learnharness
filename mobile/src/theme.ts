@@ -11,6 +11,8 @@ export const colors = {
   success: "#22c55e", // the desktop's --lh-success
   error: "#ef4444", // the desktop's --lh-error
 };
+/** Drawings: two hues told apart with any colour vision on this background. */
+export const plot = { main: "#bb923a", second: "#5b93d6", axis: "#383838" };
 /** Widest content column, for iPad and landscape. */
 export const MAX_COLUMN = 880;
 
