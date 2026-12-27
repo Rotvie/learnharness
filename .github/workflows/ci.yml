@@ -36,6 +36,8 @@ jobs:
 
   standalone:
     name: Standalone (${{ matrix.platform }})
+    # This fork tests packages when it releases them; start it by hand before that.
+    if: github.event_name == 'workflow_dispatch'
     strategy:
       fail-fast: false
       matrix:
