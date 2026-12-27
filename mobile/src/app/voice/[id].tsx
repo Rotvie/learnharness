@@ -10,7 +10,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { router, useLocalSearchParams } from "expo-router";
 import { Button, Header, Notice } from "../../components/Controls";
 import { ConnectionBanner } from "../../components/ConnectionBanner";
-import { Prose } from "../../components/Prose";
+import { VoiceBoardView } from "../../components/VoiceBoardView";
 import { useConnection } from "../../state/Connection";
 import { usePolling } from "../../state/usePolling";
 import { clock, followUp, type VoiceSession } from "../../lib/voice";
@@ -127,10 +127,7 @@ export default function VoiceRecapScreen() {
                 <Text style={ui.subtitle}>ON SCREEN</Text>
                 {data.boards.map((board, index) => (
                   <View key={index} style={[ui.panel, { marginTop: 12 }]}>
-                    {!!board.title && (
-                      <Text style={ui.subtitle}>{board.title}</Text>
-                    )}
-                    <Prose text={board.markdown} />
+                    <VoiceBoardView board={board} background={colors.surface} />
                   </View>
                 ))}
               </View>

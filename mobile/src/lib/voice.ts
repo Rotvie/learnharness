@@ -1,5 +1,7 @@
 /** The live call as the phone sees it. The saved record, read back from
  * ElevenLabs by the computer, replaces it once the call ends. */
+import { readVisual } from "./visual";
+
 export interface VoiceTurn {
   role: "tutor" | "learner";
   text: string;
@@ -7,6 +9,8 @@ export interface VoiceTurn {
 export interface VoiceBoard {
   title: string;
   markdown: string;
+  /** A drawing as the tutor asked for it; `readVisual` makes sense of it. */
+  visual?: unknown;
 }
 export interface VoiceSummary {
   id: string;
@@ -39,7 +43,32 @@ export interface VoiceStart {
 export const spokenText = (text: string) =>
   text.replace(/\[[a-zA-Z][a-zA-Z ,'-]{0,30}\]\s*/g, "").trim();
 
-type LiveTurn = VoiceTurn & { event: number };
+export const DRAWINGS = ["draw_plane", "draw_bars", "draw_flow"] as const;
+/** What a tool call puts on the board. */
+export function boardOf(
+  tool: string,
+  input: Record<string, unknown>,
+): VoiceBoard {
+  const text = (value: unknown) => (typeof value === "string" ? value : "");
+  if (tool === "show_on_screen")
+    return { title: text(input.title), markdown: text(input.markdown) };
+  const { title, latex, ...rest } = input;
+  const tex = text(latex)
+    .trim()
+    .replace(/^\$+|\$+$/g, "")
+    .trim();
+  return {
+    title: text(title),
+    markdown: tex ? `$$\n${tex}\n$$` : "",
+    visual: { tool, ...rest },
+  };
+}
+
+type LiveTurn = VoiceTurn & {
+  event: number;
+  /** The reply as received, marks included, while it is still arriving. */
+  raw?: string;
+};
 export interface LiveCall {
   turns: LiveTurn[];
   boards: VoiceBoard[];
@@ -47,43 +76,104 @@ export interface LiveCall {
 export const emptyCall: LiveCall = { turns: [], boards: [] };
 export type LiveEvent =
   | { type: "message"; role: VoiceTurn["role"]; text: string; event: number }
+  /** The next few words of a reply, as the tutor writes them. */
+  | { type: "part"; text: string; event: number }
   /** The learner interrupted: only this much of the reply was heard. */
-  | { type: "correction"; text: string; event: number }
+  | { type: "correction"; text: string; original?: string; event: number }
   | { type: "board"; board: VoiceBoard };
 
 export function liveCall(state: LiveCall, action: LiveEvent): LiveCall {
   if (action.type === "board") {
     const markdown = action.board.markdown.trim().slice(0, 4000);
-    if (!markdown) return state;
+    // A drawing nobody can read leaves its formula, or nothing.
+    const visual = readVisual(action.board.visual) ? action.board.visual : null;
+    if (!markdown && !visual) return state;
     return {
       ...state,
       boards: [
         ...state.boards,
-        { title: action.board.title.trim().slice(0, 120), markdown },
+        {
+          title: action.board.title.trim().slice(0, 120),
+          markdown,
+          ...(visual ? { visual } : {}),
+        },
       ],
+    };
+  }
+  if (action.type === "part") {
+    const known = state.turns.findLast(
+      (turn) => turn.role === "tutor" && turn.event === action.event,
+    );
+    // The finished reply came first: a late piece adds nothing.
+    if (known && known.raw === undefined) return state;
+    const raw = (known?.raw ?? "") + action.text;
+    const turn = {
+      role: "tutor" as const,
+      // A mark still being written must not flash on screen.
+      text: spokenText(raw.replace(/\[[^\]]*$/, "")),
+      event: action.event,
+      raw,
+    };
+    return {
+      ...state,
+      turns: known
+        ? state.turns.map((other) => (other === known ? turn : other))
+        : [...state.turns, turn],
     };
   }
   const text = spokenText(action.text);
   if (action.type === "correction") {
+    // It covers one piece of the reply; what was said before a drawing stays.
+    const original = spokenText(action.original ?? "");
+    const heard = (whole: string) => {
+      const at = original ? whole.lastIndexOf(original) : -1;
+      return at > 0 ? `${whole.slice(0, at)}${text}`.trim() : text;
+    };
     return {
       ...state,
       turns: state.turns
         .map((turn) =>
           turn.role === "tutor" && turn.event === action.event
-            ? { ...turn, text }
+            ? { role: turn.role, event: turn.event, text: heard(turn.text) }
             : turn,
         )
         .filter((turn) => turn.text),
     };
   }
+  // The same reply can be sent again, whole or in the pieces a drawing cut it
+  // into: complete the turn instead of repeating it.
+  const known = state.turns.findLast(
+    (turn) => turn.role === action.role && turn.event === action.event,
+  );
   // A silent turn arrives as "...".
-  if (!/[\p{L}\p{N}]/u.test(text)) return state;
-  const next = { role: action.role, text, event: action.event };
-  // The same reply can be sent again: replace it instead of repeating it.
-  const last = state.turns.at(-1);
-  if (last?.role === next.role && last.event === next.event)
-    return { ...state, turns: [...state.turns.slice(0, -1), next] };
-  return { ...state, turns: [...state.turns, next] };
+  const silent = !/[\p{L}\p{N}]/u.test(text);
+  if (!known)
+    return silent
+      ? state
+      : {
+          ...state,
+          turns: [
+            ...state.turns,
+            { role: action.role, text, event: action.event },
+          ],
+        };
+  const flat = (value: string) => value.replace(/\s+/g, " ").trim();
+  const whole =
+    silent || flat(known.text).includes(flat(text))
+      ? known.text
+      : flat(text).startsWith(flat(known.text))
+        ? text
+        : `${known.text} ${text}`;
+  return {
+    ...state,
+    turns: state.turns
+      .map((turn) =>
+        turn === known
+          ? { role: turn.role, event: turn.event, text: whole }
+          : turn,
+      )
+      .filter((turn) => /[\p{L}\p{N}]/u.test(turn.text)),
+  };
 }
 
 /**
@@ -99,6 +189,12 @@ export function whileCalling(send: () => void): boolean {
     return false;
   }
 }
+
+/** A pause left open would use up the learner's minutes in silence. */
+export const PAUSE_LIMIT = 240;
+export const PAUSE_WARNING = 60;
+/** The service ends every call here (`max_duration_seconds` on the computer). */
+export const CALL_LIMIT = 1200;
 
 export function clock(seconds: number): string {
   const whole = Math.max(0, Math.floor(seconds));

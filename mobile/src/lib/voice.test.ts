@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  boardOf,
   clock,
   emptyCall,
   followUp,
@@ -80,4 +81,60 @@ test("clock and follow-up text", () => {
     followUp("PPO", ["el ratio", "el clip"]),
     /- el ratio\n- el clip/,
   );
+});
+
+const part = (state = emptyCall, text: string, event: number) =>
+  liveCall(state, { type: "part", text, event });
+test("a reply grows as it is written and is completed once", () => {
+  let call = part(emptyCall, "[wa", 1);
+  assert.equal(call.turns[0].text, "");
+  call = part(call, "rm] La nube", 1);
+  call = part(call, " se estira.", 1);
+  assert.equal(call.turns[0].text, "La nube se estira.");
+  call = say(call, "tutor", "[warm] La nube se estira. ¿Dónde?", 1);
+  assert.equal(call.turns.length, 1);
+  assert.equal(call.turns[0].text, "La nube se estira. ¿Dónde?");
+  // A piece that arrives late adds nothing.
+  assert.equal(part(call, "¿Dónde?", 1), call);
+});
+test("a reply cut in two by a drawing is one turn", () => {
+  let call = say(emptyCall, "tutor", "Mira esta nube.", 2);
+  call = say(call, "tutor", "¿Hacia dónde se estira?", 2);
+  assert.deepEqual(
+    call.turns.map(({ text }) => text),
+    ["Mira esta nube. ¿Hacia dónde se estira?"],
+  );
+  // The learner's own words with the same number are another turn.
+  call = say(call, "learner", "Hacia arriba", 2);
+  assert.equal(call.turns.length, 2);
+});
+test("a drawing keeps its formula, and a broken one leaves only that", () => {
+  const steps = { title: "Ciclo", steps: ["a", "b"], latex: "$x^2$" };
+  let call = liveCall(emptyCall, {
+    type: "board",
+    board: boardOf("draw_flow", steps),
+  });
+  assert.equal(call.boards[0].markdown, "$$\nx^2\n$$");
+  assert.ok(call.boards[0].visual);
+  call = liveCall(call, {
+    type: "board",
+    board: boardOf("draw_plane", { title: "Rota", shapes: [], latex: "y" }),
+  });
+  assert.equal(call.boards[1].visual, undefined);
+  call = liveCall(call, {
+    type: "board",
+    board: boardOf("draw_plane", { title: "Vacía", shapes: [] }),
+  });
+  assert.equal(call.boards.length, 2);
+});
+test("an interruption after a drawing keeps what was said before it", () => {
+  let call = say(emptyCall, "tutor", "Es un ciclo.", 3);
+  call = say(call, "tutor", "Fíjate en la flecha que baja.", 3);
+  call = liveCall(call, {
+    type: "correction",
+    text: "Fíjate en la...",
+    original: "Fíjate en la flecha que baja.",
+    event: 3,
+  });
+  assert.equal(call.turns[0].text, "Es un ciclo. Fíjate en la...");
 });

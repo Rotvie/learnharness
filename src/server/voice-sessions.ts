@@ -95,7 +95,22 @@ async function mintToken(): Promise<string> {
 	return minted.token;
 }
 
+/** Longer than any call can last (`max_duration_seconds`), with room to spare. */
+const CALL_OVER_MS = 25 * 60_000;
+const tried = new Map<string, number>();
+/** A phone that closed mid-call never reports the end. Reads one such call at
+ * a time, and each at most every five minutes: the list is polled often. */
+function recoverUnfinished(): void {
+	if (reading.size) return;
+	const now = Date.now();
+	const record = voiceStore.list().find(item => item.conversationId && (item.status === "active" || item.status === "processing")
+		&& now - Date.parse(item.startedAt) > CALL_OVER_MS && now - (tried.get(item.id) ?? 0) > 300_000);
+	if (!record) return;
+	tried.set(record.id, now);
+	void settle(record).catch(() => {});
+}
 export function listVoiceSessions(): Response {
+	if (keyValue("ELEVENLABS_API_KEY")) recoverUnfinished();
 	return Response.json({
 		available: Boolean(keyValue("ELEVENLABS_API_KEY")),
 		sessions: voiceStore.list().filter(record => record.conversationId)

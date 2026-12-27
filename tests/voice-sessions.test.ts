@@ -90,6 +90,17 @@ describe("agent definition", () => {
 	});
 });
 
+describe("tutor tools", () => {
+	it("matches what the phone can draw", () => {
+		const { tools, prompt } = voiceAgentConfig("v").conversation_config.agent.prompt;
+		const phone = readFileSync(join(process.cwd(), "mobile/src/lib/voice.ts"), "utf8").match(/DRAWINGS = \[([^\]]+)\]/)![1]!;
+		assert.deepEqual(tools.map(tool => tool.name), ["show_on_screen", ...phone.match(/draw_\w+/g)!]);
+		for (const { name } of tools) assert.ok(prompt.includes(name), name);
+		// Two braces together would be read as a template variable.
+		assert.doesNotMatch(JSON.stringify(tools.map(tool => tool.description)), /\{\{/);
+	});
+});
+
 describe("voice routes", () => {
 	it("needs a key, and says so without calling out", async () => {
 		delete process.env.ELEVENLABS_API_KEY;
@@ -185,6 +196,23 @@ describe("voice routes", () => {
 		assert.equal(late.status, "done");
 		assert.equal((await one.POST(post({ conversationId: "conv_2" }), context(id))).status, 409);
 	});
+	it("brings home a call whose phone closed, without being asked for it", async () => {
+		const { id } = await begin();
+		await one.POST(post({ conversationId: "conv_9" }), context(id));
+		answer = (method, path) => path === "/v1/convai/conversations/conv_9" ? { body: { status: "done", metadata: { call_duration_secs: 1200 }, transcript: [] } } : upstream(method, path);
+		calls = [];
+		await list.GET();
+		assert.equal(calls.length, 0, "a call that may still be running is left alone");
+		const file = join(folder, `${id}.json`);
+		const saved = JSON.parse(readFileSync(file, "utf8"));
+		writeFileSync(file, JSON.stringify({ ...saved, startedAt: new Date(Date.now() - 30 * 60_000).toISOString() }));
+		await list.GET();
+		await list.GET();
+		await new Promise(resolve => setTimeout(resolve, 50));
+		assert.equal(calls.filter(call => call.path.endsWith("/conv_9")).length, 1);
+		const listed = (await (await list.GET()).json()).sessions.find((item: { id: string }) => item.id === id);
+		assert.deepEqual([listed.status, listed.seconds], ["done", 1200]);
+	});
 	it("writes only inside the voice folder", async () => {
 		const before = readdirSync(join(temporary, "data", "chats"));
 		await begin();
@@ -193,6 +221,18 @@ describe("voice routes", () => {
 	});
 });
 describe("reading a call", () => {
+	it("keeps drawings with their formula, and nothing from other tools", () => {
+		const call = (tool_name: string, params: unknown) => ({ tool_name, params_as_json: JSON.stringify(params) });
+		const { boards } = readConversation({ transcript: [{ role: "agent", message: "Mira", tool_calls: [
+			call("draw_bars", { title: "Policy", items: [{ label: "a", value: 1 }], latex: "$\\pi$" }),
+			call("draw_flow", { title: "Ciclo", steps: ["a", "b"] }),
+			call("end_call", { reason: "fin" }), { tool_name: "draw_plane", params_as_json: "{" },
+		] }] });
+		assert.deepEqual(boards, [
+			{ title: "Policy", markdown: "$$\n\\pi\n$$", visual: { tool: "draw_bars", items: [{ label: "a", value: 1 }] } },
+			{ title: "Ciclo", markdown: "", visual: { tool: "draw_flow", steps: ["a", "b"] } },
+		]);
+	});
 	it("tolerates missing parts", () => {
 		assert.deepEqual(readConversation(null), { settled: false, seconds: 0, turns: [], boards: [], understood: [], unclear: [] });
 	});
