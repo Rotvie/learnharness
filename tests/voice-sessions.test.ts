@@ -90,11 +90,22 @@ describe("agent definition", () => {
 	});
 });
 
+describe("hanging up", () => {
+	it("tells the phone when the tutor ends the call", () => {
+		const { agent, conversation } = voiceAgentConfig("v").conversation_config;
+		// ElevenLabs drops `built_in_tools` when `tools` is sent too.
+		assert.ok(!("built_in_tools" in agent.prompt));
+		assert.deepEqual(agent.prompt.tools.filter(tool => tool.type === "system").map(tool => tool.name), ["end_call", "skip_turn"]);
+		// The phone's SDK closes the call on this event, and only on this one.
+		assert.ok(conversation.client_events.includes("agent_tool_response"));
+	});
+});
+
 describe("tutor tools", () => {
 	it("matches what the phone can draw", () => {
 		const { tools, prompt } = voiceAgentConfig("v").conversation_config.agent.prompt;
 		const phone = readFileSync(join(process.cwd(), "mobile/src/lib/voice.ts"), "utf8").match(/DRAWINGS = \[([^\]]+)\]/)![1]!;
-		assert.deepEqual(tools.map(tool => tool.name), ["show_on_screen", ...phone.match(/draw_\w+/g)!]);
+		assert.deepEqual(tools.filter(tool => tool.type === "client").map(tool => tool.name), ["show_on_screen", ...phone.match(/draw_\w+/g)!]);
 		for (const { name } of tools) assert.ok(prompt.includes(name), name);
 		// Two braces together would be read as a template variable.
 		assert.doesNotMatch(JSON.stringify(tools.map(tool => tool.description)), /\{\{/);

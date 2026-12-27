@@ -60,6 +60,12 @@ test("boards are bounded and empty ones ignored", () => {
 });
 test("mathematical brackets survive", () => {
   assert.equal(spokenText("el intervalo [0, 1]"), "el intervalo [0, 1]");
+  // Two pieces of one reply, joined with no space.
+  assert.equal(
+    spokenText("Hasta pronto.Exacto. ¿Listo?¡Ya!"),
+    "Hasta pronto. Exacto. ¿Listo? ¡Ya!",
+  );
+  assert.equal(spokenText("vale 0.5 en R.L."), "vale 0.5 en R.L.");
 });
 test("a signal after hanging up is dropped, not thrown", () => {
   let sent = 0;

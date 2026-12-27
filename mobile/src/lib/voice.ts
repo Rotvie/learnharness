@@ -39,9 +39,13 @@ export interface VoiceStart {
   variables: Record<string, string>;
 }
 
-/** Expression marks such as [warm] steer the voice and are not words. */
+/** Expression marks such as [warm] steer the voice and are not words. Two pieces
+ * of one reply can arrive with no space between them. */
 export const spokenText = (text: string) =>
-  text.replace(/\[[a-zA-Z][a-zA-Z ,'-]{0,30}\]\s*/g, "").trim();
+  text
+    .replace(/\[[a-zA-Z][a-zA-Z ,'-]{0,30}\]\s*/g, "")
+    .replace(/(\p{Ll}[.!?…])(?=[\p{Lu}¿¡])/gu, "$1 ")
+    .trim();
 
 export const DRAWINGS = ["draw_plane", "draw_bars", "draw_flow"] as const;
 /** What a tool call puts on the board. */

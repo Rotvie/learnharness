@@ -42,7 +42,6 @@ import {
   liveCall,
   PAUSE_LIMIT,
   PAUSE_WARNING,
-  spokenText,
   whileCalling,
   type VoiceStart,
 } from "../../lib/voice";
@@ -56,7 +55,6 @@ interface IncomingEvent {
   type: string;
   audio_event?: { event_id: number; alignment?: Timing };
   text_response_part?: { event_id: number; text?: string };
-  tentative_user_transcription_event?: { user_transcript?: string };
 }
 /** The voice pauses for breath between sentences without giving the floor. */
 function useSteady(speaking: boolean): boolean {
@@ -108,8 +106,6 @@ function LiveCall() {
   const spoken = useRef(false);
   const hungUp = useRef(false);
   const [captions] = useState(newCaptions);
-  /** The learner's words while they are still being said. */
-  const [hearing, setHearing] = useState("");
   const [pausedFor, setPausedFor] = useState(0);
   const { width, height } = useWindowDimensions();
   /** Room for the board, so a drawing is never cut. */
@@ -169,17 +165,11 @@ function LiveCall() {
             const part = event.text_response_part;
             if (part?.text)
               dispatch({ type: "part", text: part.text, event: part.event_id });
-          } else if (event.type === "tentative_user_transcript")
-            setHearing(
-              spokenText(
-                event.tentative_user_transcription_event?.user_transcript ?? "",
-              ),
-            );
+          }
         },
         onInterruption: () => hush(captions, Date.now()),
         onMessage: ({ message, role, event_id }) => {
           spoken.current = true;
-          setHearing("");
           dispatch({
             type: "message",
             role: role === "user" ? "learner" : "tutor",
@@ -308,20 +298,15 @@ function LiveCall() {
             : "Paused"
           : isSpeaking
             ? "Speaking"
-            : call.turns.at(-1)?.role === "learner" && !hearing
+            : call.turns.at(-1)?.role === "learner"
               ? "Thinking"
               : "Listening";
   const heard = useCallback(() => (paused ? 0 : voice.current), [paused]);
   const shown = board ?? call.boards.length - 1;
   const current = call.boards[shown];
   const last = call.turns.at(-1);
-  const answer =
-    hearing && !isSpeaking
-      ? hearing
-      : last?.role === "learner"
-        ? last.text
-        : "";
-  // The question stays in sight while the learner answers it.
+  const answer = last?.role === "learner" ? last.text : "";
+  // The question stays in sight until the tutor replies.
   const reply = call.turns.findLast(({ role }) => role === "tutor");
   const wide = width >= 700;
   const beside = wide && width > height && !!current;
