@@ -22,7 +22,7 @@ A tutor that finds out what you already understand and builds from there, one qu
   <img src="docs/assets/fork-ipad-voice.png" width="820" alt="LearnHarness on an iPad: the session list beside the recap of a voice conversation about elliptic curves, with the tutor's drawing of P + Q">
 </p>
 
-*A voice conversation on the iPad: what you explained, what is still open, and what the tutor drew.*
+*A voice conversation on the iPad: what you explained, what is still open, and what the tutor drew. Screens show the current branch; see [what beta 3 includes](#install).*
 
 ## What you can do
 
@@ -31,11 +31,11 @@ A tutor that finds out what you already understand and builds from there, one qu
 | <img src="docs/assets/fork-iphone-home.png" width="250" alt="The session list on an iPhone, with a Continue button for the question that is waiting"> | <img src="docs/assets/fork-iphone-lesson.png" width="250" alt="A lesson on PCA on an iPhone, with formulas"> | <img src="docs/assets/fork-iphone-quiz.png" width="250" alt="A quiz on an iPhone with an answer chosen, a confidence scale and buttons to add a photo"> |
 
 - **Learn anywhere.** Your lessons, quizzes and practice on iPhone, iPad and Android. Type, dictate, or send a photo of your handwritten work.
-- **Talk with a voice tutor.** Pick a concept and talk it through, in Spanish or English. The tutor asks one question at a time, draws while it speaks and has you explain the idea back.
-- **Keep talking.** Every conversation saves what you explained and what is still open. The next call starts from there, or you can continue by text.
+- **Talk with a voice tutor.** Pick a concept and talk it through, in Spanish or English. The tutor asks one question at a time, can draw as you talk and has you explain the idea back.
+- **Keep talking.** Every conversation saves what you explained and what is still open. The next call starts from there. If it began in a study session, you can also send the open points back to it.
 - **Practice cold.** Solve a problem without being told which idea it needs, then defend a step. [How it works](docs/getting-started.md#start-a-session)
 - **Continue in one tap.** The home screen takes you straight back to the question that is waiting.
-- **Your computer, your data.** Pair the phone with a QR code. Your sessions and API keys live on your computer.
+- **Pair with your computer.** Scan a QR code to connect. Your computer stores your sessions and API keys. [How your data is used](docs/getting-started.md#data-privacy-and-usage)
 
 The same session on the computer, in the Lab Dark theme:
 
@@ -43,7 +43,7 @@ The same session on the computer, in the Lab Dark theme:
 
 ## Install
 
-You need two apps from this fork: one on your computer, one on your phone.
+You need two apps from this fork: one on your computer, one on your phone or tablet.
 
 | Device | Get it |
 |---|---|
@@ -51,7 +51,7 @@ You need two apps from this fork: one on your computer, one on your phone.
 | iPhone, iPad | [Build it with Xcode](docs/mobile/install.md#iphone-and-ipad) |
 | Android (experimental) | [Download](https://github.com/Rotvie/learnharness/releases) · [steps](docs/mobile/install.md#android) |
 
-The current download, beta 3, has the phone app with lessons, quizzes and practice. Voice, cold practice, Continue and the Lab themes come in the next beta; to use them today, build the [desktop](docs/development.md) and [phone](mobile/README.md) apps from this branch. Voice uses your own [ElevenLabs key](docs/getting-started.md#voice-sessions-on-the-phone).
+Beta 3, the current download, includes lessons, quizzes and practice. For voice, cold practice, Continue and the Lab themes, build the [desktop](docs/development.md) and [phone](mobile/README.md) apps from this branch. Voice needs your own [ElevenLabs key](docs/getting-started.md#voice-sessions-on-the-phone).
 
 This is an unofficial fork. The phone app started as [rauldoesnothing's iOS companion](https://github.com/amosblomqvist/learnharness/pull/1181). From here on, this is the original README, and its downloads are the official desktop app, which does not pair with the phone.
 
