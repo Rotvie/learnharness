@@ -191,3 +191,19 @@ test("a scene keeps its frame over several steps", () => {
   const later = plane(base, base, [...base, R, S], base);
   assert.deepEqual([later.x, later.y], [wide.x, wide.y]);
 });
+
+test("a tangent on the axis is upright only at the tip of a curve", () => {
+  const both = (formula: string) => ({ ...curve(formula), mirror: true });
+  const lineOf = (formula: string, x: number) =>
+    construct([both(formula), on(x, "P"), touch]).shapes[2];
+  assert.equal(lineOf("sqrt(x)", 0).x2, 0);
+  assert.equal(lineOf("sqrt(1-x^2)", 1).x2, 1);
+  const flat = lineOf("x^2", 0);
+  assert.deepEqual([flat.x2, Math.abs(Number(flat.y2)) < 1e-9], [1, true]);
+  for (const formula of ["abs(x)", "x*sqrt(x)"])
+    refused([both(formula), on(0, "P"), touch], /no tangent at P/);
+});
+test("two crossings close in x stay two", () => {
+  const steep = [curve("(1000*x)^3"), on(0.0003, "P"), touch, R];
+  near(at(steep, "R"), -0.0006, -0.216);
+});

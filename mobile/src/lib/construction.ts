@@ -104,6 +104,15 @@ function slope(curve: Curve, { x, y }: Point): number | null {
   return null;
 }
 
+/** Where the two branches of a mirrored curve meet and turn: the curve exists on
+ * one side only, and leaves the axis upright, as a square root does. */
+function isTip(curve: Curve, { x, y }: Point): boolean {
+  if (!curve.mirror || Math.abs(y) > 1e-6) return false;
+  const rise = (h: number) => Math.abs(curve.at(x + h)) / Math.abs(h);
+  const sides = [1e-3, -1e-3].filter((h) => Number.isFinite(rise(h)));
+  return sides.length === 1 && rise(sides[0] / 4) > 1.5 * rise(sides[0]);
+}
+
 /** The crossings of a line and a curve that are not already in `line.known`. */
 function crossings(line: Line, curve: Curve): Point[] {
   const { a, b, known } = line;
@@ -142,7 +151,11 @@ function crossings(line: Line, curve: Curve): Point[] {
     // A pole changes sign too, without being a crossing.
     if (Math.abs(gap(root)) < 1e-6 * (1 + on(root) ** 2)) {
       // At an inflection the line meets the curve again in the same point.
-      const same = known.find((point) => Math.abs(point.x - root) < 1e-3);
+      const same = known.find(
+        (point) =>
+          Math.abs(point.x - root) < 1e-4 &&
+          Math.abs(point.y - on(root)) < 1e-4,
+      );
       roots.push(same ? same.x : root);
     }
   }
@@ -238,7 +251,7 @@ export function construct(shapes: Raw[]): Construction {
         if (!isOn(curve, at, 1e-6))
           return fail(`${name} is not on the curve: give it with "on"`);
         const tilt = slope(curve, at);
-        const upright = curve.mirror && Math.abs(at.y) < 1e-6;
+        const upright = isTip(curve, at);
         if (!upright && tilt === null)
           return fail(`the curve has no tangent at ${name}`);
         line = {
