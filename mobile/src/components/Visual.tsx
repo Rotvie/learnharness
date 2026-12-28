@@ -13,6 +13,7 @@ import {
   boxEdge,
   layoutFlow,
   sample,
+  sampleWhole,
   shortNumber,
   ticks,
   type Bars,
@@ -289,8 +290,18 @@ function PlaneView({
     };
     const drawn = plane.shapes.map((shape) => {
       if (shape.kind === "curve") {
-        const points = sample(shape.at, x[0], x[1]).map(place);
-        return { shape, path: trace(points, height), points };
+        const whole = sampleWhole(shape.at, x[0], x[1]);
+        const below = shape.mirror
+          ? trace(
+              whole.map(({ x, y }) => place({ x, y: -y })),
+              height,
+            )
+          : "";
+        return {
+          shape,
+          path: trace(whole.map(place), height) + below,
+          points: sample(shape.at, x[0], x[1]).map(place),
+        };
       }
       if (shape.kind === "area") {
         const inside = (point: Point) => ({
@@ -319,7 +330,19 @@ function PlaneView({
         };
       if (shape.kind === "point")
         return { shape, path: "", points: [place(shape.at)] };
-      return { shape, path: "", points: [place(shape.from), place(shape.to)] };
+      const ends = [place(shape.from), place(shape.to)];
+      if (shape.kind !== "line") return { shape, path: "", points: ends };
+      const long =
+        Math.hypot(ends[1].x - ends[0].x, ends[1].y - ends[0].y) || 1;
+      const far = (2 * (width + height)) / long;
+      return {
+        shape,
+        path: "",
+        points: [
+          between(ends[0], ends[1], -far),
+          between(ends[0], ends[1], 1 + far),
+        ],
+      };
     });
     const several =
       plane.shapes.filter(({ kind }) => kind === "curve").length > 1;
@@ -358,9 +381,13 @@ function PlaneView({
         ...drawn.flatMap(({ shape, points }) =>
           shape.kind === "arrow" || shape.kind === "segment"
             ? along(points)
-            : shape.kind === "area"
-              ? []
-              : points,
+            : shape.kind === "line"
+              ? Array.from({ length: 161 }, (_, index) =>
+                  between(points[0], points[1], index / 160),
+                )
+              : shape.kind === "area"
+                ? []
+                : points,
         ),
       ],
       width,
@@ -373,6 +400,8 @@ function PlaneView({
   const drawing = Math.min(1, progress / 0.6);
   const landing = Math.max(0, Math.min(1, (progress - 0.45) / 0.55));
   const words = Math.max(0, (progress - 0.6) / 0.4);
+  /** Figures that were already there do not come in again. */
+  const entering = (index: number) => (plane.kept[index] ? 1 : drawing);
   const marks = plane.equal
     ? { x: [], y: [] }
     : { x: ticks(scene.x), y: ticks(scene.y, 3) };
@@ -421,12 +450,15 @@ function PlaneView({
                     key={index}
                     d={path}
                     fill={ink}
-                    opacity={0.22 * drawing}
+                    opacity={0.22 * entering(index)}
                   />
                 );
               if (shape.kind === "curve")
                 return (
-                  <G key={index} clipPath="url(#reveal)">
+                  <G
+                    key={index}
+                    clipPath={plane.kept[index] ? undefined : "url(#reveal)"}
+                  >
                     <Path
                       d={path}
                       stroke={ink}
@@ -448,7 +480,7 @@ function PlaneView({
                     fill={ink}
                     stroke={background}
                     strokeWidth={2}
-                    opacity={drawing}
+                    opacity={entering(index)}
                   />
                 );
               if (shape.kind === "cloud") {
@@ -458,7 +490,7 @@ function PlaneView({
                       key={index}
                       d={dots(points, 3)}
                       fill={ink}
-                      opacity={0.85 * drawing}
+                      opacity={0.85 * entering(index)}
                     />
                   );
                 const reach = width + height;
@@ -471,7 +503,7 @@ function PlaneView({
                       y2={center.y - shape.onto.y * reach}
                       stroke={colors.muted}
                       strokeWidth={1}
-                      opacity={drawing}
+                      opacity={entering(index)}
                     />
                     <Path
                       d={points
@@ -486,7 +518,7 @@ function PlaneView({
                     <Path
                       d={dots(points, 2.5)}
                       fill={colors.muted}
-                      opacity={0.7 * drawing}
+                      opacity={0.7 * entering(index)}
                     />
                     <Path
                       d={dots(
@@ -496,13 +528,13 @@ function PlaneView({
                         3,
                       )}
                       fill={ink}
-                      opacity={drawing}
+                      opacity={entering(index)}
                     />
                   </G>
                 );
               }
               const [from, end] = points;
-              const to = between(from, end, Math.max(0.02, drawing));
+              const to = between(from, end, Math.max(0.02, entering(index)));
               const long = Math.hypot(end.x - from.x, end.y - from.y);
               return (
                 <G key={index}>
@@ -537,7 +569,7 @@ function PlaneView({
                   left: box.x,
                   top: box.y,
                   maxWidth: width * 0.6,
-                  opacity: words,
+                  opacity: plane.kept[index] ? 1 : words,
                 }}
               >
                 <Label
@@ -653,7 +685,7 @@ function labelSpots(
       ...around(to),
     ];
   }
-  if (shape.kind === "segment")
+  if (shape.kind === "segment" || shape.kind === "line")
     return around(between(points[0], points[1], 0.5));
   if (shape.kind === "point") return around(points[0]);
   if (shape.kind === "cloud") {

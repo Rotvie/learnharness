@@ -104,6 +104,8 @@ El estudiante ve una pizarra mientras te oye. Lo que se ve se dibuja, no se pide
 - Si la idea tiene una forma, dirección, distribución, cambio o ciclo, dibújala en ese mismo turno. Si ibas a decir "imagina", dibuja.
 - Di primero una frase corta y después llama a la herramienta. Al seguir hablando, señala algo concreto del dibujo: "la flecha azul", "la barra de abajo".
 - draw_plane: datos, vectores, proyecciones, funciones, áreas. draw_bars: probabilidades o cantidades, también antes y después de un cambio. draw_flow: los pasos de un proceso o un ciclo. show_on_screen: una fórmula o matriz sin dibujo.
+- draw_plane responde con las coordenadas reales. Antes de leerlas no afirmes dónde queda nada. Si dice "Not drawn", la pizarra no cambió: corrige el dibujo una vez, o sigue sin él.
+- Para avanzar un dibujo, repite las mismas figuras y agrega las nuevas: lo que ya estaba se queda quieto.
 - Si quieres que prediga algo, dibuja solo el punto de partida, pregunta y espera. Después de su respuesta, dibuja el mismo ejemplo con el resultado. Nunca muestres la respuesta a una pregunta que aún no contestó.
 - La pizarra guarda el último dibujo. Cámbiala solo cuando la idea cambie: una por turno como máximo.
 - No anuncies la herramienta ("ahora dibujo", "te muestro") ni leas en voz alta lo que ya se ve.
@@ -167,6 +169,8 @@ The learner sees a board while listening to you. What can be seen is drawn, not 
 - If the idea has a shape, direction, distribution, change or cycle, draw it in that same turn. If you were going to say "imagine", draw.
 - First say one short sentence, then call the tool. When you go on talking, point at something specific in the drawing: "the blue arrow", "the bottom bar".
 - draw_plane: data, vectors, projections, functions, areas. draw_bars: probabilities or quantities, also before and after a change. draw_flow: the steps of a process or a cycle. show_on_screen: a formula or matrix with no drawing.
+- draw_plane answers with the real coordinates. Before reading them, do not say where anything is. If it says "Not drawn", the board did not change: fix the drawing once, or go on without it.
+- To take a drawing one step further, repeat the same shapes and add the new ones: what was there stays still.
 - If you want them to predict something, draw only the starting point, ask and wait. After their answer, draw the same example with the result. Never show the answer to a question they have not answered yet.
 - The board keeps the last drawing. Change it only when the idea changes: once per turn at most.
 - Do not announce the tool ("now I'll draw", "let me show you") or read aloud what is already visible.
@@ -212,7 +216,9 @@ function voiceTools(language: VoiceLanguage) {
 	const TITLE = text(say("Título de dos a cinco palabras.", "Title of two to five words."));
 	const LATEX = text(say("Fórmula en LaTeX que acompaña al dibujo, sin signos de dólar. Omítela si aún no toca.", "LaTeX formula that goes with the drawing, without dollar signs. Leave it out if it is too early."));
 	const drawing = (name: string, description: string, required: string[], properties: Record<string, unknown>) => ({
-		type: "client", name, description, expects_response: false,
+		// The phone works out a construction and answers with it, so the tutor
+		// speaks of what is really on the board.
+		type: "client", name, description, expects_response: name === "draw_plane",
 		parameters: { type: "object", required: ["title", ...required], properties: { title: TITLE, ...properties } },
 	});
 	return [
@@ -222,19 +228,30 @@ function voiceTools(language: VoiceLanguage) {
 		drawing("draw_plane", say(`Dibuja en un plano: nubes de datos, vectores, proyecciones, funciones y áreas. Ejemplos de shapes:
 Datos alargados con su dirección principal: [{"kind":"cloud","spread_long":2,"spread_short":0.5,"angle":30},{"kind":"arrow","x":0,"y":0,"x2":2.6,"y2":1.5,"label":"$v_1$","tone":"second"}]
 Los mismos datos proyectados en esa dirección: [{"kind":"cloud","spread_long":2,"spread_short":0.5,"angle":30,"project_angle":30}]
-Función con su mínimo: [{"kind":"curve","formula":"(x-1)^2","label":"loss"},{"kind":"point","x":1,"y":0,"label":"mínimo","tone":"second"}]`, `Draws on a plane: data clouds, vectors, projections, functions and areas. Examples of shapes:
+Función con su mínimo: [{"kind":"curve","formula":"(x-1)^2","label":"loss"},{"kind":"point","x":1,"y":0,"label":"mínimo","tone":"second"}]
+Recta por dos puntos de una curva, su tercer corte y el reflejo: [{"kind":"curve","formula":"sqrt(x^3-2*x+3)","mirror":true,"name":"E","tone":"muted"},{"kind":"point","on":"E","x":-1,"label":"P"},{"kind":"point","on":"E","x":1,"lower":true,"label":"Q"},{"kind":"line","through":["P","Q"],"name":"L","dashed":true,"tone":"second"},{"kind":"intersection","of":["L","E"],"label":"R","tone":"second"},{"kind":"reflection","of":["R"],"label":"P+Q"}]
+Usa on, through, tangent_at y of siempre que un punto o una recta dependa de otra figura: la app calcula las coordenadas exactas. La respuesta dice dónde quedó cada punto.`, `Draws on a plane: data clouds, vectors, projections, functions and areas. Examples of shapes:
 Stretched data with its main direction: [{"kind":"cloud","spread_long":2,"spread_short":0.5,"angle":30},{"kind":"arrow","x":0,"y":0,"x2":2.6,"y2":1.5,"label":"$v_1$","tone":"second"}]
 The same data projected onto that direction: [{"kind":"cloud","spread_long":2,"spread_short":0.5,"angle":30,"project_angle":30}]
-Function with its minimum: [{"kind":"curve","formula":"(x-1)^2","label":"loss"},{"kind":"point","x":1,"y":0,"label":"minimum","tone":"second"}]`), ["shapes"], {
+Function with its minimum: [{"kind":"curve","formula":"(x-1)^2","label":"loss"},{"kind":"point","x":1,"y":0,"label":"minimum","tone":"second"}]
+Line through two points of a curve, its third crossing and the reflection: [{"kind":"curve","formula":"sqrt(x^3-2*x+3)","mirror":true,"name":"E","tone":"muted"},{"kind":"point","on":"E","x":-1,"label":"P"},{"kind":"point","on":"E","x":1,"lower":true,"label":"Q"},{"kind":"line","through":["P","Q"],"name":"L","dashed":true,"tone":"second"},{"kind":"intersection","of":["L","E"],"label":"R","tone":"second"},{"kind":"reflection","of":["R"],"label":"P+Q"}]
+Use on, through, tangent_at and of whenever a point or a line depends on another shape: the app works out the exact coordinates. The answer says where each point ended up.`), ["shapes"], {
 			shapes: {
-				type: "array", description: say("De una a cinco figuras, con tres etiquetas como máximo.", "One to five shapes, with three labels at most."),
+				type: "array", description: say("De una a ocho figuras, con cinco etiquetas como máximo. Una figura solo puede referirse a otras anteriores.", "One to eight shapes, with five labels at most. A shape can only refer to earlier ones."),
 				items: {
 					type: "object", required: ["kind"], description: say("Una figura.", "One shape."),
 					properties: {
-						kind: text(say("cloud: datos dispersos. arrow: vector. segment: línea. point: punto. curve: función de x. area: área bajo una función.", "cloud: scattered data. arrow: vector. segment: line. point: point. curve: function of x. area: area under a function."), ["cloud", "arrow", "segment", "point", "curve", "area"]),
+						kind: text(say("cloud: datos dispersos. arrow: vector. segment: línea. point: punto. curve: función de x. area: área bajo una función. line: recta completa, por dos puntos o tangente. intersection: otro corte de una line con una curve. reflection: reflejo de un punto sobre el eje x.", "cloud: scattered data. arrow: vector. segment: line. point: point. curve: function of x. area: area under a function. line: whole line, through two points or tangent. intersection: another crossing of a line and a curve. reflection: a point reflected across the x axis."), ["cloud", "arrow", "segment", "point", "curve", "area", "line", "intersection", "reflection"]),
 						label: text(say("Nombre corto, en palabras o en LaTeX entre $…$. No repitas etiquetas.", "Short name, in words or in LaTeX between $…$. Do not repeat labels.")),
 						tone: text(say("main: dorado, lo principal. second: azul, lo que se compara. muted: gris, contexto.", "main: gold, the main thing. second: blue, what it is compared with. muted: gray, context."), ["main", "second", "muted"]),
 						dashed: flag(say("Línea punteada.", "Dashed line.")),
+						name: text(say("Nombre para referirse a esta figura sin mostrarlo. Un label también sirve de nombre.", "Name to refer to this shape without showing it. A label works as a name too.")),
+						mirror: flag(say("curve: dibuja también su reflejo bajo el eje x, como en y² = x³ + ax + b.", "curve: also draws its reflection below the x axis, as in y² = x³ + ax + b.")),
+						on: text(say("point: nombre de la curve en que está; da solo x. line tangente: nombre de su curve.", "point: name of the curve it is on; give only x. Tangent line: name of its curve.")),
+						lower: flag(say("point con on: en la rama de abajo.", "point with on: on the lower branch.")),
+						through: { type: "array", description: say("line: los nombres de sus dos puntos.", "line: the names of its two points."), items: text(say("Nombre de un punto.", "Name of a point.")) },
+						tangent_at: text(say("line: nombre del punto donde es tangente, en lugar de through.", "line: name of the point where it is tangent, instead of through.")),
+						of: { type: "array", description: say("intersection: nombres de la line y la curve. reflection: nombre del punto.", "intersection: names of the line and the curve. reflection: name of the point."), items: text(say("Nombre de una figura.", "Name of a shape.")) },
 						x: amount(say("Centro de cloud, inicio de arrow o segment, posición de point, o inicio de area.", "Center of cloud, start of arrow or segment, position of point, or start of area.")),
 						y: amount(say("Igual que x, en vertical.", "Same as x, vertically.")),
 						x2: amount(say("Final de arrow, segment o area.", "End of arrow, segment or area.")),
@@ -425,14 +442,17 @@ export function readConversation(value: unknown): Pick<VoiceRecord, "seconds" | 
 	const data = object(value);
 	const turns: VoiceTurn[] = [];
 	const boards: VoiceBoard[] = [];
-	for (const raw of Array.isArray(data.transcript) ? data.transcript : []) {
-		const entry = object(raw);
+	const transcript = (Array.isArray(data.transcript) ? data.transcript : []).map(object);
+	// The phone refuses a construction that does not exist: it was never on the board.
+	const refused = new Set(transcript.flatMap(entry => Array.isArray(entry.tool_results) ? entry.tool_results.map(object) : [])
+		.filter(result => typeof result.result_value === "string" && /^"?Not drawn/.test(result.result_value)).map(result => result.request_id));
+	for (const entry of transcript) {
 		const text = typeof entry.message === "string" ? spoken(entry.message) : "";
 		// A silent turn is saved as "...".
 		if (/[\p{L}\p{N}]/u.test(text)) turns.push({ role: entry.role === "user" ? "learner" : "tutor", text });
 		for (const call of Array.isArray(entry.tool_calls) ? entry.tool_calls : []) {
 			const tool = object(call);
-			if (typeof tool.tool_name !== "string" || typeof tool.params_as_json !== "string") continue;
+			if (typeof tool.tool_name !== "string" || typeof tool.params_as_json !== "string" || (tool.request_id !== undefined && refused.has(tool.request_id))) continue;
 			try {
 				const { title: name, latex, ...rest } = object(JSON.parse(tool.params_as_json));
 				const title = typeof name === "string" ? name : "";

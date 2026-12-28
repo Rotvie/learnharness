@@ -30,6 +30,7 @@ import {
 import { Button, IconButton } from "../../components/Controls";
 import { LiveCaption } from "../../components/LiveCaption";
 import { VoiceBoardView } from "../../components/VoiceBoardView";
+import { reportPlane } from "../../lib/visual";
 import { VoiceMeter } from "../../components/VoiceMeter";
 import { useConnection } from "../../state/Connection";
 import { hear, hush, newCaptions, type Timing } from "../../lib/captions";
@@ -155,6 +156,8 @@ function LiveCall() {
             (input: Record<string, unknown>) => {
               dispatch({ type: "board", board: boardOf(tool, input) });
               setBoard(null);
+              // The tutor waits for this before speaking of the drawing.
+              if (tool === "draw_plane") return reportPlane(input);
             },
           ]),
         ),
@@ -426,6 +429,7 @@ function LiveCall() {
                 <VoiceBoardView
                   key={shown}
                   board={current}
+                  previous={call.boards[shown - 1]}
                   animate={board === null}
                   maxHeight={Math.max(
                     180,

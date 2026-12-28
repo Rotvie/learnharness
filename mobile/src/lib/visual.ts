@@ -1,6 +1,7 @@
 /** Drawings the voice tutor asks for: a plane, bars or a diagram. The tutor's
  * model writes the arguments, so everything here is read defensively: a bad
  * shape is dropped and a drawing with nothing left is null. */
+import { construct, ConstructionError, edges, round } from "./construction";
 import { compileExpression } from "./expression";
 
 export type Tone = "main" | "second" | "muted";
@@ -8,10 +9,18 @@ export interface Point {
   x: number;
   y: number;
 }
-export type Shape = { label: string; tone: Tone; dashed: boolean } & (
-  | { kind: "curve"; at: (x: number) => number }
+export type Shape = {
+  label: string;
+  tone: Tone;
+  dashed: boolean;
+  /** The same figure has the same key in the next drawing. */
+  key: string;
+} & (
+  | { kind: "curve"; at: (x: number) => number; mirror: boolean }
   | { kind: "area"; at: (x: number) => number; from: number; to: number }
   | { kind: "arrow" | "segment"; from: Point; to: Point }
+  /** Goes on past both points, to the end of the drawing. */
+  | { kind: "line"; from: Point; to: Point }
   | { kind: "point"; at: Point }
   | {
       kind: "cloud";
@@ -32,6 +41,8 @@ export interface Plane {
   yLabel: string;
   /** Vectors and clouds need the same scale on both axes to keep angles. */
   equal: boolean;
+  /** Figures already on the board before this drawing. */
+  kept: boolean[];
 }
 export interface Bars {
   kind: "bars";
@@ -117,11 +128,30 @@ function readShape(raw: Record<string, unknown>, seed: number): Shape | null {
     label: label(raw.label),
     tone: tone(raw.tone),
     dashed: raw.dashed === true,
+    key: JSON.stringify([
+      raw.kind,
+      raw.formula,
+      raw.mirror === true,
+      ...[raw.x, raw.y, raw.x2, raw.y2].map((value) => {
+        const known = number(value);
+        return known === null ? null : Number(known.toFixed(6));
+      }),
+      ...(raw.kind === "cloud"
+        ? [
+            seed,
+            raw.spread_long,
+            raw.spread_short,
+            raw.angle,
+            raw.project_angle,
+          ]
+        : []),
+    ]),
   };
   if (raw.kind === "curve" || raw.kind === "area") {
     const at = compileExpression(String(raw.formula ?? ""));
     if (!at) return null;
-    if (raw.kind === "curve") return { ...base, kind: "curve", at };
+    if (raw.kind === "curve")
+      return { ...base, kind: "curve", at, mirror: raw.mirror === true };
     const [from, to] = [number(raw.x), number(raw.x2)];
     if (from === null || to === null || from === to) return null;
     return {
@@ -132,7 +162,7 @@ function readShape(raw: Record<string, unknown>, seed: number): Shape | null {
       to: Math.max(from, to),
     };
   }
-  if (raw.kind === "arrow" || raw.kind === "segment") {
+  if (raw.kind === "arrow" || raw.kind === "segment" || raw.kind === "line") {
     const from = point(raw.x ?? 0, raw.y ?? 0);
     const to = point(raw.x2, raw.y2);
     if (!from || !to || (from.x === to.x && from.y === to.y)) return null;
@@ -181,6 +211,24 @@ export const sample = (
     const x = from + ((to - from) * index) / SAMPLES;
     return { x, y: at(x) };
   });
+/** Also where the curve begins or ends, so its two branches meet. */
+export const sampleWhole = (
+  at: (x: number) => number,
+  from: number,
+  to: number,
+): Point[] =>
+  [
+    ...sample(at, from, to),
+    // Closer together near that end, where the curve can turn upright.
+    ...edges(at, from, to).flatMap((end) =>
+      Array.from({ length: 17 }, (_, index) => {
+        const step = (index - 8) / 8;
+        const x =
+          end + (Math.sign(step) * step ** 2 * 3 * (to - from)) / SAMPLES;
+        return { x, y: at(x) };
+      }).filter(({ x, y }) => x >= from && x <= to && Number.isFinite(y)),
+    ),
+  ].sort((a, b) => a.x - b.x);
 
 /** Holds every value with some air. A few extreme ones (log near zero, a pole)
  * must not flatten the rest. */
@@ -202,9 +250,12 @@ const trimmed = (values: number[]) => {
   return sorted.filter((value) => value >= low && value <= high);
 };
 
-function readPlane(raw: Record<string, unknown>): Plane | null {
-  const shapes = list(raw.shapes)
-    .slice(0, LIMITS.shapes)
+function readPlane(
+  raw: Record<string, unknown>,
+  before: Plane | null,
+): Plane | null {
+  const built = construct(list(raw.shapes).slice(0, LIMITS.shapes));
+  const shapes = built.shapes
     .map((shape, index, all) =>
       readShape(
         shape,
@@ -235,10 +286,12 @@ function readPlane(raw: Record<string, unknown>): Plane | null {
       ? [Math.min(from, ...xs), Math.max(to, ...xs)]
       : curved && !xs.length
         ? [-3, 3]
-        : span(curved ? xs : [0, ...xs], 0.12);
+        : span(curved ? xs : [0, ...xs], built.exact ? 0.35 : 0.12);
   const heights = shapes.flatMap((shape) =>
     shape.kind === "curve"
-      ? trimmed(sample(shape.at, x[0], x[1]).map(({ y }) => y))
+      ? trimmed(sample(shape.at, x[0], x[1]).map(({ y }) => y)).flatMap((y) =>
+          shape.mirror ? [y, -y] : [y],
+        )
       : shape.kind === "area"
         ? [
             0,
@@ -248,17 +301,61 @@ function readPlane(raw: Record<string, unknown>): Plane | null {
           ]
         : [],
   );
-  const ys = [...fixed.map(({ y }) => y), ...heights];
+  // A construction is about its points: a steep curve must not shrink them.
+  const near = built.exact && fixed.length > 1;
+  const reach = 1.5 * Math.max(...fixed.map(({ y }) => Math.abs(y)));
+  const ys = [
+    ...fixed.map(({ y }) => y),
+    ...(near ? [0, ...heights.filter((y) => Math.abs(y) <= reach)] : heights),
+  ];
   if (!ys.some(Number.isFinite)) return null;
-  return {
+  const plane: Plane = {
     kind: "plane",
     shapes,
     x,
-    y: span(curved ? ys : [0, ...ys], 0.12),
+    y: span(curved ? ys : [0, ...ys], near ? 0.08 : 0.12),
     xLabel: label(raw.x_label),
     yLabel: label(raw.y_label),
     equal: !curved || shapes.some(({ kind }) => kind === "cloud"),
+    kept: shapes.map(() => false),
   };
+  // The same scene, one step further: it stays where it was and only grows.
+  const known = new Set(before?.shapes.map(({ key }) => key));
+  const kept = shapes.map(({ key }) => known.has(key));
+  if (
+    !before ||
+    before.equal !== plane.equal ||
+    kept.filter(Boolean).length < 2
+  )
+    return plane;
+  const join = (one: [number, number], two: [number, number]) =>
+    [Math.min(one[0], two[0]), Math.max(one[1], two[1])] as [number, number];
+  return {
+    ...plane,
+    kept,
+    x: join(before.x, plane.x),
+    y: join(before.y, plane.y),
+  };
+}
+
+/** What the tutor is told about its drawing, before it speaks of it. */
+export function reportPlane(value: Record<string, unknown>): string {
+  try {
+    const { points } = construct(list(value.shapes).slice(0, LIMITS.shapes));
+    if (!readPlane(value, null)) return "Not drawn: no shape could be read.";
+    return [
+      "Drawn.",
+      ...points
+        .slice(0, LIMITS.shapes)
+        .map(
+          ({ name, at }) =>
+            `${name.slice(0, LIMITS.label)} = (${round(at.x)}, ${round(at.y)}), ${Math.abs(at.y) < 1e-9 ? "on the x axis" : at.y > 0 ? "above the x axis" : "below the x axis"}.`,
+        ),
+    ].join(" ");
+  } catch (error) {
+    if (!(error instanceof ConstructionError)) throw error;
+    return `Not drawn: ${error.message}. The board still shows the previous drawing.`;
+  }
 }
 
 function readBars(raw: Record<string, unknown>): Bars | null {
@@ -297,9 +394,18 @@ function readFlow(raw: Record<string, unknown>): Flow | null {
   };
 }
 
-export function readVisual(value: unknown): Visual | null {
+/** `previous`: the board before this one, which this drawing may continue. */
+export function readVisual(value: unknown, previous?: unknown): Visual | null {
   const raw = record(value);
-  if (raw.tool === "draw_plane") return readPlane(raw);
+  if (raw.tool === "draw_plane") {
+    try {
+      const before = previous ? readVisual(previous) : null;
+      return readPlane(raw, before?.kind === "plane" ? before : null);
+    } catch (error) {
+      if (error instanceof ConstructionError) return null;
+      throw error;
+    }
+  }
   if (raw.tool === "draw_bars") return readBars(raw);
   if (raw.tool === "draw_flow") return readFlow(raw);
   return null;
