@@ -13,6 +13,7 @@ import { MobileInputError, prepareMobileAction } from "./mobile-session-input.ts
 import { createNativeSession } from "./mobile-sessions.ts";
 import { stores } from "./stores.ts";
 import { keyValue } from "./keys.ts";
+import { PLAN_WAIT_MS, planVoiceCall, type VoicePlanner } from "./voice-plan.ts";
 
 const API = "https://api.elevenlabs.io";
 /** "David": Latin American Spanish, made for step-by-step teaching. */
@@ -129,9 +130,9 @@ export function listVoiceSessions(): Response {
 			.map(({ id, topic, startedAt, status, seconds }): VoiceSummary => ({ id, topic, startedAt, status, seconds })),
 	}, NO_STORE);
 }
-export function startVoiceSession(request: Request): Promise<Response> {
+export function startVoiceSession(request: Request, planner?: VoicePlanner): Promise<Response> {
 	return respond(async () => {
-		const body = await request.json().catch(() => null) as { topic?: unknown; chatId?: unknown; language?: unknown } | null;
+		const body = await request.json().catch(() => null) as { topic?: unknown; chatId?: unknown; language?: unknown; plan?: unknown } | null;
 		const typed = typeof body?.topic === "string" ? body.topic.trim() : "";
 		if (!body || typed.length > VOICE_TOPIC_LIMIT || (body.chatId !== undefined && typeof body.chatId !== "string")) throw new VoiceError(`Expected a topic of up to ${VOICE_TOPIC_LIMIT} characters or a session.`, 400);
 		// A phone app from before the choice sends no language, and expects Spanish.
@@ -141,15 +142,23 @@ export function startVoiceSession(request: Request): Promise<Response> {
 		if (typeof body.chatId === "string" && !chat) throw new VoiceError("Session not found.", 404);
 		const topic = typed || chat?.title || "";
 		if (!topic) throw new VoiceError("Choose a topic to talk about.", 400);
-		const token = await mintToken(language);
+		const brief = chat ? voiceBrief(chat.messages, language) : language === "en" ? "Free topic: there are no notes." : "Tema libre: no hay notas.";
+		// Only a phone that says it can wait gets a plan: an older app gives up at 20 s.
+		const waiting = new AbortController();
+		const timer = setTimeout(() => waiting.abort(), PLAN_WAIT_MS);
+		let token: string, plan: string | null;
+		try {
+			const planning = body.plan === true && keyValue("ELEVENLABS_API_KEY") ? planVoiceCall({ topic, brief, language, signal: waiting.signal }, planner) : null;
+			[token, plan] = await Promise.all([mintToken(language), planning]);
+		} finally { clearTimeout(timer); waiting.abort(); }
 		const record: VoiceRecord = {
 			version: 1, id: `voice_${randomUUID().replaceAll("-", "")}`, topic, language, chatId: chat?.id ?? null,
 			startedAt: new Date().toISOString(), conversationId: null, status: "active",
-			seconds: 0, turns: [], boards: [], understood: [], unclear: [],
+			seconds: 0, turns: [], boards: [], understood: [], unclear: [], ...(plan ? { plan } : {}),
 		};
 		voiceStore.prune(Date.now() - 86_400_000);
 		voiceStore.save(record);
-		return Response.json({ id: record.id, topic, token, variables: voiceVariables(topic, chat ? voiceBrief(chat.messages, language) : language === "en" ? "Free topic: there are no notes." : "Tema libre: no hay notas.", language) }, NO_STORE);
+		return Response.json({ id: record.id, topic, token, variables: voiceVariables(topic, brief, language, plan) }, NO_STORE);
 	});
 }
 
@@ -180,7 +189,7 @@ function settle(record: VoiceRecord): Promise<VoiceRecord> {
 	return run;
 }
 const view = (record: VoiceRecord) => {
-	const { version: _version, conversationId: _conversation, ...rest } = record;
+	const { version: _version, conversationId: _conversation, plan: _plan, ...rest } = record;
 	const chat = record.chatId ? getChat(record.chatId) : null;
 	// `busy` makes the reader poll faster while the recap is being written.
 	const recap: VoiceRecap = { ...rest, chat: chat && { id: chat.id, title: chat.title }, busy: record.status === "processing" };

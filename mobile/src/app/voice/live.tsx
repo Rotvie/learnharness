@@ -101,6 +101,7 @@ function LiveCall() {
   const [transcript, setTranscript] = useState(false);
   const [board, setBoard] = useState<number | null>(null);
   const [seconds, setSeconds] = useState(0);
+  const [prepared, setPrepared] = useState(false);
   const [conversation, setConversation] = useState<string | null>(null);
   const session = useRef<string | null>(null);
   const started = useRef(false);
@@ -130,15 +131,19 @@ function LiveCall() {
 
   const begin = useCallback(async () => {
     setError(null);
+    setPrepared(false);
     try {
       const start = await request<VoiceStart>("POST", "/api/mobile/voice", {
         ...(topic ? { topic } : {}),
         ...(chatId ? { chatId } : {}),
         language,
+        // This app waits long enough for the computer to prepare a plan.
+        plan: true,
       });
       if (left.current) return;
       session.current = start.id;
       setTitle(start.topic);
+      setPrepared(true);
       let conversationId: string | undefined;
       startSession({
         conversationToken: start.token,
@@ -298,7 +303,9 @@ function LiveCall() {
     : ending
       ? "Ending"
       : !live
-        ? "Connecting"
+        ? prepared || computer !== "connected"
+          ? "Connecting"
+          : "Preparing the lesson"
         : paused
           ? pauseLeft <= PAUSE_WARNING
             ? `Paused · ends in ${clock(pauseLeft)}`
@@ -433,7 +440,9 @@ function LiveCall() {
                 <Text style={[ui.prose, styles.placeholder]}>
                   {computer !== "connected" && !conversation
                     ? "Waiting for your computer…"
-                    : "Your tutor is joining…"}
+                    : prepared
+                      ? "Your tutor is joining…"
+                      : "Your tutor is preparing the lesson. It can take half a minute."}
                 </Text>
               )}
             </ScrollView>
