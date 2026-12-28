@@ -222,6 +222,9 @@ export class MobileTransport {
   }
 
   request<T>(method: "GET" | "POST", path: string, body?: unknown): Promise<T> {
+    // Starting a call waits while the computer prepares the lesson.
+    const patience =
+      method === "POST" && path === "/api/mobile/voice" ? 35000 : 20000;
     if (
       !/^\/api\/mobile\/(?:activity|voice(?:\/[A-Za-z0-9_-]+)?|chats(?:\/[A-Za-z0-9_-]+(?:\/images\/[a-f0-9]{32})?)?)$/.test(path)
     )
@@ -237,7 +240,7 @@ export class MobileTransport {
               : "The computer took too long to respond.",
           ),
         );
-      }, 20000);
+      }, patience);
       this.requests.set(id, {
         resolve: (value) => resolve(value as T),
         reject,

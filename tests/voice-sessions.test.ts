@@ -5,17 +5,19 @@ import { join } from "node:path";
 import { after, afterEach, beforeEach, describe, it } from "node:test";
 import { fauxAssistantMessage, fauxText, fauxThinking, fauxToolCall } from "@earendil-works/pi-ai";
 import type { LhMessage } from "../src/core/native-messages.ts";
+import type { VoicePlanner } from "../src/server/voice-plan.ts";
 
 const temporary = mkdtempSync(join(tmpdir(), "lh-voice-"));
 process.env.LH_DATA_DIR = join(temporary, "data");
 process.env.LH_AUTH_FILE = join(temporary, "auth.json");
-const { readConversation, voiceAgentConfig, voiceBrief, voiceFollowUp, voiceVariables } = await import("../src/core/voice.ts");
+const { readConversation, voiceAgentConfig, voiceBrief, voiceFollowUp, voicePlanPrompt, voiceVariables } = await import("../src/core/voice.ts");
 const list = await import("../app/api/mobile/voice/route.ts");
 const one = await import("../app/api/mobile/voice/[id]/route.ts");
 const { stores } = await import("../src/server/stores.ts");
 const { createChat, getChat, listChats } = await import("../src/server/chats.ts");
 const { voiceStore } = await import("../src/store/voice.ts");
-const { continueVoiceSession } = await import("../src/server/voice-sessions.ts");
+const { continueVoiceSession, startVoiceSession } = await import("../src/server/voice-sessions.ts");
+const { PLAN_WAIT_MS, planVoiceCall } = await import("../src/server/voice-plan.ts");
 const { subscribe } = await import("../src/core/events.ts");
 const desktopList = await import("../app/api/voice/route.ts");
 const desktopOne = await import("../app/api/voice/[id]/route.ts");
@@ -387,5 +389,81 @@ describe("voice on the computer", () => {
 	it("writes only the points that exist", () => {
 		assert.doesNotMatch(voiceFollowUp({ topic: "PCA", understood: [], unclear: ["x"] }), /Pude explicar/);
 		assert.match(voiceFollowUp({ topic: "PCA", understood: ["y"], unclear: [] }), /Compruébalo/);
+	});
+});
+
+describe("the plan before a call", () => {
+	const parts = { es: ["Meta", "Motivación", "Pasos", "Límites", "Errores comunes", "Datos críticos", "Explicación final"], en: ["Goal", "Motivation", "Steps", "Limits", "Common mistakes", "Critical facts", "Final explanation"] };
+	const whole = (language: "es" | "en" = "es") => parts[language].map(part => `## ${part}\ntext {{x}}`).join("\n");
+	const start = async (planner: VoicePlanner, body: Record<string, unknown> = {}) => {
+		const response = await startVoiceSession(post({ topic: "ECC", plan: true, ...body }), planner);
+		assert.equal(response.status, 200);
+		return await response.json() as { id: string; variables: Record<string, string> };
+	};
+	it("asks for every part it later requires", () => {
+		for (const language of ["es", "en"] as const) {
+			const { system } = voicePlanPrompt("ECC", "", language);
+			for (const part of parts[language]) assert.ok(system.includes(`\n## ${part}\n`), part);
+			assert.ok(voiceAgentConfig("v", language).conversation_config.agent.prompt.prompt.includes("{{plan}}"));
+		}
+	});
+	it("reaches the call and the record, and cannot open a variable", async () => {
+		const { id, variables } = await start(async ({ topic, language }) => { assert.deepEqual([topic, language], ["ECC", "en"]); return whole("en"); }, { language: "en" });
+		assert.match(variables.plan!, /^## Goal/);
+		assert.doesNotMatch(variables.plan!, /\{\{|\}\}/);
+		assert.equal(voiceStore.get(id)?.plan, variables.plan);
+		assert.ok(!("plan" in await (await one.GET(new Request("http://x"), context(id))).json()));
+		assert.ok(calls.every(call => !JSON.stringify(call.body ?? "").includes("text { {x")), "the shared agent never holds it");
+	});
+	it("never stops a call: failed, incomplete, cut or endless plans are left out", async () => {
+		for (const planner of [async () => { throw new Error("offline"); }, async () => "## Meta\nsolo esto", async () => whole() + "x".repeat(7000)]) {
+			const { id, variables } = await start(planner);
+			assert.match(variables.plan!, /^No hay plan/);
+			assert.equal(voiceStore.get(id)?.plan, undefined);
+		}
+		const late = new AbortController();
+		const waiting = planVoiceCall({ topic: "ECC", brief: "", language: "es", signal: late.signal }, () => new Promise(() => {}));
+		late.abort();
+		assert.equal(await waiting, null);
+	});
+	it("is only made for a phone that can wait, and stops when the call cannot start", async () => {
+		let asked = 0;
+		const old = await start(async () => { asked++; return whole(); }, { plan: undefined });
+		assert.equal(asked, 0);
+		assert.match(old.variables.plan!, /^No hay plan/);
+		answer = () => ({ status: 401 });
+		let stopped = false;
+		const refused = await startVoiceSession(post({ topic: "ECC", plan: true }), ({ signal }) => new Promise((_, reject) => signal.addEventListener("abort", () => { stopped = true; reject(new Error("stopped")); })));
+		assert.equal(refused.status, 502);
+		assert.ok(stopped);
+	});
+	it("is made by the app's own route, which Next.js calls with a second argument", async () => {
+		// No strong model is set here: the reason shows that the real planner ran.
+		stores.settingsStore.writeSettings({ version: 1 } as never);
+		const warn = console.warn, said: string[] = [];
+		console.warn = (line: string) => { said.push(line); };
+		try { assert.equal((await (list.POST as (...args: unknown[]) => Promise<Response>)(post({ topic: "ECC", plan: true }), { params: undefined })).status, 200); }
+		finally { console.warn = warn; }
+		assert.match(said.join(), /no strong model is set/);
+	});
+	it("never logs what a provider says", async () => {
+		const warn = console.warn, said: string[] = [];
+		console.warn = (line: string) => { said.push(line); };
+		try { await start(async () => { throw new Error("400: private lesson"); }); }
+		finally { console.warn = warn; }
+		assert.doesNotMatch(said.join(), /private/);
+	});
+	it("answers before the gateway gives up, however slow ElevenLabs is", async () => {
+		const quick = globalThis.fetch;
+		globalThis.fetch = () => new Promise(resolve => setTimeout(() => resolve(Response.json({ agent_id: "a", token: "t" })), 60));
+		const response = await startVoiceSession(post({ topic: "ECC" }), undefined, 20);
+		assert.equal(response.status, 504);
+		await new Promise(resolve => setTimeout(resolve, 300));
+		globalThis.fetch = quick;
+	});
+	it("fits inside what the gateway and the phone wait", () => {
+		const read = (file: string, pattern: RegExp) => Number(readFileSync(join(process.cwd(), file), "utf8").match(pattern)![1]!.replace("_", ""));
+		const gateway = read("electron/mobile/gateway.cjs", /controller\.abort\(\), ([\d_]+)\)/);
+		assert.ok(PLAN_WAIT_MS < gateway && gateway < read("mobile/src/lib/transport.ts", /\? (\d+) : 20000/));
 	});
 });
