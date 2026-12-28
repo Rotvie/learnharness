@@ -84,9 +84,10 @@ function LiveCall() {
   const params = useLocalSearchParams<{
     topic?: string;
     chatId?: string;
+    fromId?: string;
     language?: string;
   }>();
-  const { topic, chatId } = params;
+  const { topic, chatId, fromId } = params;
   const language = readLanguage(params.language);
   const { request, status: computer } = useConnection();
   const { startSession, endSession, sendUserActivity, sendContextualUpdate } =
@@ -135,8 +136,11 @@ function LiveCall() {
     setPrepared(false);
     try {
       const start = await request<VoiceStart>("POST", "/api/mobile/voice", {
-        ...(topic ? { topic } : {}),
-        ...(chatId ? { chatId } : {}),
+        // An earlier conversation brings its own topic and session, and goes
+        // alone so that an older computer refuses it instead of starting over.
+        ...(fromId
+          ? { fromId }
+          : { ...(topic ? { topic } : {}), ...(chatId ? { chatId } : {}) }),
         language,
         // This app waits long enough for the computer to prepare a plan.
         plan: true,
@@ -224,9 +228,15 @@ function LiveCall() {
         },
       });
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not start the call.");
+      const message =
+        e instanceof Error ? e.message : "Could not start the call.";
+      setError(
+        fromId && message === "Choose a topic to talk about."
+          ? "Update LearnHarness on your computer to keep talking."
+          : message,
+      );
     }
-  }, [request, topic, chatId, language, startSession, leave, captions]);
+  }, [request, topic, chatId, fromId, language, startSession, leave, captions]);
 
   useEffect(() => {
     if (started.current || computer !== "connected") return;

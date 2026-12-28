@@ -3,7 +3,7 @@
  * from the phone to ElevenLabs. The finished call is read back by its id, so a
  * phone that dies mid-call loses nothing. */
 import { createHash, randomUUID } from "node:crypto";
-import { readConversation, voiceAgentConfig, voiceBrief, voiceFollowUp, voiceVariables, VOICE_LANGUAGES, VOICE_TOPIC_LIMIT, type VoiceLanguage, type VoiceRecap, type VoiceRecord, type VoiceSummary } from "../core/voice.ts";
+import { readConversation, voiceAgentConfig, voiceBrief, voiceEarlier, voiceFollowUp, voiceVariables, VOICE_LANGUAGES, VOICE_TOPIC_LIMIT, type VoiceLanguage, type VoiceRecap, type VoiceRecord, type VoiceSummary } from "../core/voice.ts";
 import { voiceStore } from "../store/voice.ts";
 import { slotsConfigured } from "../core/settings.ts";
 import type { ChatInput } from "../core/input-events.ts";
@@ -140,19 +140,42 @@ export function listVoiceSessions(): Response {
 			.map(({ id, topic, startedAt, status, seconds }): VoiceSummary => ({ id, topic, startedAt, status, seconds })),
 	}, NO_STORE);
 }
+/** The finished conversation to go on from, then the ones before it, newest first. */
+const EARLIER_TALKS = 5;
+function earlierTalks(id: string): VoiceRecord[] {
+	const first = voiceStore.get(id);
+	if (!first) throw new VoiceError("That conversation is no longer on the computer.", 404);
+	if (first.status === "lost") throw new VoiceError("That conversation is no longer available on ElevenLabs.", 409);
+	if (first.status !== "done") throw new VoiceError("That conversation has no recap yet. Try again in a moment.", 409);
+	const talks = [first];
+	while (talks.length < EARLIER_TALKS) {
+		const before = talks.at(-1)!.continues;
+		const next = before && !talks.some(talk => talk.id === before) ? voiceStore.get(before) : null;
+		if (!next) break;
+		talks.push(next);
+	}
+	return talks;
+}
 export function startVoiceSession(request: Request, planner?: VoicePlanner, limit = START_LIMIT_MS): Promise<Response> {
 	return respond(async () => {
-		const body = await request.json().catch(() => null) as { topic?: unknown; chatId?: unknown; language?: unknown; plan?: unknown } | null;
+		const body = await request.json().catch(() => null) as { topic?: unknown; chatId?: unknown; fromId?: unknown; language?: unknown; plan?: unknown } | null;
 		const typed = typeof body?.topic === "string" ? body.topic.trim() : "";
 		if (!body || typed.length > VOICE_TOPIC_LIMIT || (body.chatId !== undefined && typeof body.chatId !== "string")) throw new VoiceError(`Expected a topic of up to ${VOICE_TOPIC_LIMIT} characters or a session.`, 400);
+		if (body.fromId !== undefined && (typeof body.fromId !== "string" || typed || body.chatId !== undefined)) throw new VoiceError("A conversation to go on from brings its own topic and session.", 400);
+		const earlier = typeof body.fromId === "string" ? earlierTalks(body.fromId) : null;
+		const last = earlier?.[0];
 		// A phone app from before the choice sends no language, and expects Spanish.
-		const language = VOICE_LANGUAGES.find(item => item === (body.language ?? "es"));
+		const language = VOICE_LANGUAGES.find(item => item === (body.language ?? last?.language ?? "es"));
 		if (!language) throw new VoiceError("This tutor speaks Spanish or English.", 400);
-		const chat = typeof body.chatId === "string" ? getChat(body.chatId) : null;
+		const chatId = last ? last.chatId : body.chatId;
+		const chat = typeof chatId === "string" ? getChat(chatId) : null;
 		if (typeof body.chatId === "string" && !chat) throw new VoiceError("Session not found.", 404);
-		const topic = typed || chat?.title || "";
+		const topic = last?.topic || typed || chat?.title || "";
 		if (!topic) throw new VoiceError("Choose a topic to talk about.", 400);
-		const brief = chat ? voiceBrief(chat.messages, language) : language === "en" ? "Free topic: there are no notes." : "Tema libre: no hay notas.";
+		const brief = [
+			chat ? voiceBrief(chat.messages, language) : earlier ? "" : language === "en" ? "Free topic: there are no notes." : "Tema libre: no hay notas.",
+			earlier ? voiceEarlier(earlier, language) : "",
+		].filter(Boolean).join("\n\n");
 		// Only a phone that says it can wait gets a plan: an older app gives up at 20 s.
 		const waiting = new AbortController();
 		const timer = setTimeout(() => waiting.abort(), PLAN_WAIT_MS);
@@ -162,13 +185,13 @@ export function startVoiceSession(request: Request, planner?: VoicePlanner, limi
 			[token, plan] = await inTime(Promise.all([mintToken(language), planning]), limit);
 		} finally { clearTimeout(timer); waiting.abort(); }
 		const record: VoiceRecord = {
-			version: 1, id: `voice_${randomUUID().replaceAll("-", "")}`, topic, language, chatId: chat?.id ?? null,
+			version: 1, id: `voice_${randomUUID().replaceAll("-", "")}`, topic, language, chatId: chat?.id ?? null, ...(last ? { continues: last.id } : {}),
 			startedAt: new Date().toISOString(), conversationId: null, status: "active",
 			seconds: 0, turns: [], boards: [], understood: [], unclear: [], ...(plan ? { plan } : {}),
 		};
 		voiceStore.prune(Date.now() - 86_400_000);
 		voiceStore.save(record);
-		return Response.json({ id: record.id, topic, token, variables: voiceVariables(topic, brief, language, plan) }, NO_STORE);
+		return Response.json({ id: record.id, topic, token, variables: voiceVariables(topic, brief, language, plan, last && (language === (last.language ?? "es") ? last.unclear : [])) }, NO_STORE);
 	});
 }
 

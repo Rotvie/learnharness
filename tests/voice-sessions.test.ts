@@ -10,7 +10,7 @@ import type { VoicePlanner } from "../src/server/voice-plan.ts";
 const temporary = mkdtempSync(join(tmpdir(), "lh-voice-"));
 process.env.LH_DATA_DIR = join(temporary, "data");
 process.env.LH_AUTH_FILE = join(temporary, "auth.json");
-const { readConversation, voiceAgentConfig, voiceBrief, voiceFollowUp, voicePlanPrompt, voiceVariables } = await import("../src/core/voice.ts");
+const { readConversation, voiceAgentConfig, voiceBrief, voiceEarlier, voiceFollowUp, voicePlanPrompt, voiceVariables } = await import("../src/core/voice.ts");
 const list = await import("../app/api/mobile/voice/route.ts");
 const one = await import("../app/api/mobile/voice/[id]/route.ts");
 const { stores } = await import("../src/server/stores.ts");
@@ -401,6 +401,66 @@ describe("voice on the computer", () => {
 	it("writes only the points that exist", () => {
 		assert.doesNotMatch(voiceFollowUp({ topic: "PCA", understood: [], unclear: ["x"] }), /Pude explicar/);
 		assert.match(voiceFollowUp({ topic: "PCA", understood: ["y"], unclear: [] }), /Compruébalo/);
+	});
+});
+
+describe("going on from an earlier conversation", () => {
+	const talk = (id: string, extra: Record<string, unknown> = {}) => {
+		voiceStore.save({ version: 1, id, topic: "ECC", language: "es", chatId: null, startedAt: "2026-12-28T12:00:00.000Z", conversationId: `conv_${id}`, status: "done", seconds: 600,
+			turns: [{ role: "tutor", text: "Queda pendiente {{plan}}." }], boards: [], understood: ["El opuesto es el reflejo"], unclear: ["Por qué el espía no obtiene abG."], ...extra });
+		return id;
+	};
+	it("starts with what was open and knows what was explained, also in older talks", async () => {
+		const chat = createChat("Cryptography");
+		const oldest = talk("voice_oldest000", { unclear: ["Por qué se eligieron las curvas"], understood: ["La recta corta en tres puntos"] });
+		const latest = talk("voice_latest000", { continues: oldest, chatId: chat.id });
+		let planned = "";
+		const response = await startVoiceSession(post({ fromId: latest, plan: true }), async ({ topic, brief }) => { planned = `${topic} ${brief}`; throw new Error("offline"); });
+		assert.equal(response.status, 200);
+		const { id, topic, variables } = await response.json();
+		assert.equal(topic, "ECC");
+		assert.equal(variables.opening, "Hola. Seguimos con ECC. Nos quedó pendiente esto: Por qué el espía no obtiene abG. ¿Empezamos por ahí?");
+		assert.match(variables.plan, /empezando por lo que quedó pendiente/);
+		for (const part of [/Quedó pendiente:\n- Por qué el espía/, /quizá ya resuelto:\n- Por qué se eligieron/, /El opuesto es el reflejo\n- La recta corta/, /Tutor: Queda pendiente/]) assert.match(variables.brief, part);
+		assert.doesNotMatch(variables.brief, /\{\{|\}\}/);
+		assert.ok(planned.includes(variables.brief), "the plan is made from the same notes");
+		const record = voiceStore.get(id)!;
+		assert.deepEqual([record.continues, record.chatId, record.understood], [latest, chat.id, []]);
+		assert.equal(voiceStore.get(latest)?.seconds, 600);
+	});
+	it("goes on without a deleted session, a missing older talk, an endless chain or open points", async () => {
+		const { id, variables } = await begin({ fromId: talk("voice_loop00000", { continues: "voice_loop00000", chatId: "gone", unclear: [] }) });
+		assert.equal(voiceStore.get(id)?.chatId, null);
+		assert.match(variables.opening!, /¿Qué quieres entender mejor ahora\?$/);
+		await begin({ fromId: talk("voice_orphan000", { continues: "voice_missing00" }) });
+	});
+	it("speaks the language of that talk unless another is chosen", async () => {
+		const fromId = talk("voice_english00", { language: "en", unclear: ["Why the spy fails"] });
+		assert.match((await begin({ fromId })).variables.opening!, /We left this open: Why the spy fails\. Shall/);
+		assert.doesNotMatch((await begin({ fromId, language: "es" })).variables.opening!, /spy/);
+	});
+	it("refuses an unfinished, lost or missing talk, and a second topic", async () => {
+		for (const [body, status] of [
+			[{ fromId: talk("voice_pending00", { status: "processing" }) }, 409], [{ fromId: talk("voice_lost00000", { status: "lost" }) }, 409],
+			[{ fromId: "voice_missing00" }, 404], [{ fromId: talk("voice_fine00000"), topic: "PCA" }, 400], [{ fromId: 3 }, 400],
+		] as const) assert.equal((await list.POST(post(body))).status, status);
+		assert.equal(calls.length, 0);
+	});
+	it("lets a newer talk settle an older doubt, and hides nothing it did not show", () => {
+		const notes = voiceEarlier([{ turns: [], unclear: ["z"], understood: ["Por qué se centra"] }, { turns: [], unclear: ["Por qué se centra", "otra"], understood: [] }]);
+		assert.match(notes, /quizá ya resuelto:\n- otra\n/);
+		assert.match(notes, /según el resumen:\n- Por qué se centra/);
+		const many = Array.from({ length: 7 }, (_, index) => `duda ${index}`);
+		assert.match(voiceEarlier([{ turns: [], unclear: many, understood: [] }, { turns: [], unclear: ["duda 6"], understood: [] }]), /quizá ya resuelto:\n- duda 6/);
+	});
+	it("keeps the end of a long goodbye, where the open points are", () => {
+		const text = `${"Explicaste bien esto. ".repeat(60)}Queda pendiente el logaritmo discreto.`;
+		assert.match(voiceEarlier([{ turns: [{ role: "tutor", text }], unclear: [], understood: [] }]), /Tutor: ….*Queda pendiente el logaritmo discreto\.$/);
+	});
+	it("stays short however long the talks were", async () => {
+		const long = Array.from({ length: 12 }, (_, index) => `${index} ${"x".repeat(900)}`);
+		const { variables } = await begin({ fromId: talk("voice_long00000", { understood: long, unclear: long, turns: long.map(text => ({ role: "learner", text })) }) });
+		assert.ok(variables.brief!.length < 6500, String(variables.brief!.length));
 	});
 });
 
