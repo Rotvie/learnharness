@@ -10,7 +10,7 @@ import { isPluginSessionKindId } from "@/src/core";
 import { matchesSessionFilter, recordOfKind, sessionFilters, sessionKindOf, type CatalogSessionKind, type SessionFilter } from "@/components/session-kind-catalog";
 import { clearOpeningPrompt } from "@/components/opening-prompt";
 import type { ChatDeleteMode, ThemeMode } from "@/src/core";
-import { DumbbellIcon, FolderPlusIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, PlusIcon, SearchIcon, SettingsIcon } from "lucide-react";
+import { DumbbellIcon, FolderPlusIcon, MicIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, PlusIcon, SearchIcon, SettingsIcon } from "lucide-react";
 import { ActivitySection } from "@/components/activity-dock";
 import { CoverageMenuBlock } from "@/components/extraction-coverage";
 import { LhMark } from "@/components/lh-mark";
@@ -30,6 +30,7 @@ import { SourceDragRow } from "@/components/source-folder-tree";
 import { OverlayScrollArea } from "@/components/overlay-scroll";
 import { useServerEvent, useServerResync } from "@/components/server-events";
 import type { ChatListItem } from "@/src/core";
+import { useVoiceEntries, voiceMeta, type VoiceEntry } from "@/components/voice-entries";
 import { kbdEventForAction } from "@/src/core";
 import { notifySettingsSaved } from "@/components/settings-signal";
 import { PluginWidgets } from "@/components/plugins";
@@ -392,6 +393,43 @@ export function SessionRow({
 	);
 }
 
+/** One spoken conversation from the phone, in the same list as the sessions.
+ *  It opens its recap; it holds no turn, folder or context menu. */
+export function VoiceRow({ entry, active, onOpen, kbdSelected = false, compact = false }: {
+	entry: VoiceEntry;
+	active: boolean;
+	onOpen: () => void;
+	kbdSelected?: boolean;
+	compact?: boolean;
+}) {
+	return (
+		<button
+			type="button"
+			onClick={onOpen}
+			data-testid={kbdSelected ? "voice-row-kbd" : "voice-row"}
+			data-session-id={entry.id}
+			className={cn(
+				"relative flex w-full items-center gap-2 pr-3 text-left hover:bg-accent",
+				compact ? SIDEBAR_COMPACT_ROW : "py-2",
+				active && "bg-accent",
+				kbdSelected && !active && "bg-accent/60 ring-1 ring-inset ring-border",
+			)}
+			style={{ paddingLeft: sidebarRowBox(0).paddingLeft }}
+		>
+			<span className="min-w-0 flex-1">
+				<span className={cn("block truncate", sidebarNameFont(compact))}>{entry.title}</span>
+				{!compact && <span className="block text-xs text-muted-foreground">{voiceMeta(entry)} · {timeAgo(entry.updatedAt)}</span>}
+			</span>
+			<MicIcon className="size-3.5 shrink-0 text-muted-foreground/70" aria-label="Voice conversation" />
+		</button>
+	);
+}
+
+/** Everything the list holds: study sessions and spoken conversations. */
+type SidebarEntry = ChatListItem | VoiceEntry;
+const isVoice = (entry: SidebarEntry): entry is VoiceEntry => entry.kind === "voice";
+const entryHref = (entry: SidebarEntry) => isVoice(entry) ? `/voice/${entry.id}` : `/chat/${entry.id}`;
+
 /** The inline-rename row (wave 6): same geometry as SessionRow, but the
  *  title line becomes a text input — select-all on entry (the click means
  *  "replace", the header rename's rule), Enter/blur commits, Esc discards.
@@ -461,13 +499,15 @@ function SessionsSidebar() {
 	const [query, setQuery] = useState("");
 	const [storedFilter, setKindFilter] = useState<SessionKindFilter>("all");
 	const catalog = useKindCatalog();
-	const filters = useMemo(() => sessionFilters(catalog), [catalog]);
+	const talks = useVoiceEntries(open);
+	const hasTalks = talks.length > 0;
+	const filters = useMemo(() => sessionFilters(catalog, hasTalks), [catalog, hasTalks]);
 	// A stored plugin-kind filter whose plugin went inactive reads as All
 	// (its segment is gone) without forgetting the choice for re-enable.
 	const kindFilter: SessionKindFilter = filters.includes(storedFilter) ? storedFilter : "all";
 	useEffect(() => {
 		const stored = window.localStorage.getItem(KIND_FILTER_KEY);
-		if (stored === "teach" || stored === "all" || stored === "practice" || isPluginSessionKindId(stored ?? undefined)) setKindFilter(stored as SessionKindFilter);
+		if (stored === "teach" || stored === "all" || stored === "practice" || stored === "voice" || isPluginSessionKindId(stored ?? undefined)) setKindFilter(stored as SessionKindFilter);
 	}, []);
 	const setFilter = useCallback((f: SessionKindFilter) => {
 		setKindFilter(f);
@@ -514,9 +554,9 @@ function SessionsSidebar() {
 	}, [searching, query, openFolders, setFolderOpen]);
 	const tree = useMemo(() => {
 		if (!chats) return null;
-		const include = kindFilter === "all" ? undefined : (c: ChatListItem) => matchesSessionFilter(c.kind, kindFilter);
-		return buildSessionTree(chats, organization, { query, include });
-	}, [chats, kindFilter, organization, query]);
+		const include = kindFilter === "all" ? undefined : (entry: SidebarEntry) => matchesSessionFilter(entry.kind, kindFilter);
+		return buildSessionTree<SidebarEntry>([...chats, ...talks], organization, { query, include });
+	}, [chats, talks, kindFilter, organization, query]);
 	const rows = useMemo(() => tree && flattenSessionTree(tree, isFolderOpen), [tree, isFolderOpen]);
 	// The keyboard walk follows the visible session rows in tree order.
 	const shown = useMemo(() => rows?.flatMap((r) => r.type === "session" ? [r.session] : []) ?? null, [rows]);
@@ -797,9 +837,17 @@ function SessionsSidebar() {
 		setDeletingFolder({ id, name: folder.name, copy: folderDeleteCopy(input), scope });
 	};
 
-	const renderTree = (nodes: SessionTreeNode<ChatListItem>[], depth: number): React.ReactNode => nodes.map((node, index) => {
+	const renderTree = (nodes: SessionTreeNode<SidebarEntry>[], depth: number): React.ReactNode => nodes.map((node, index) => {
 		if (node.type === "session") {
 			const c = node.session;
+			if (isVoice(c)) {
+				return (
+					<div key={c.id} {...folderDrop.dropProps(null)}>
+						<VoiceRow entry={c} compact={compactSessionList} active={pathname === entryHref(c)} kbdSelected={kbdId === c.id}
+							onOpen={() => { setKbdIndex(null); router.push(entryHref(c)); }} />
+					</div>
+				);
+			}
 			const placedIn = organization ? placementOf(organization, c.id)?.folderId ?? null : null;
 			return (
 				<SourceDragRow key={c.id} kind="source" id={c.id} name={c.title} enabled={Boolean(organization) && renamingId !== c.id}
@@ -1006,7 +1054,7 @@ function SessionsSidebar() {
 									const target = shown![kbdIndex !== null && kbdIndex < n ? kbdIndex : 0];
 									if (!target) return;
 									e.preventDefault();
-									router.push(`/chat/${target.id}`);
+									router.push(entryHref(target));
 									setKbdIndex(null);
 									e.currentTarget.blur();
 								}
@@ -1049,13 +1097,15 @@ function SessionsSidebar() {
 							data-testid={`kind-filter-${f}`}
 							onClick={() => setFilter(f)}
 							className={cn(
-								"min-w-0 flex-1 truncate rounded-sm px-2 py-1 text-[11px] uppercase tracking-wider transition-colors",
+								"min-w-0 truncate rounded-sm px-2 py-1 text-[11px] uppercase tracking-wider transition-colors",
+								// Four words need their own widths; equal ones would cut them.
+								hasTalks ? "flex-auto" : "flex-1",
 								kindFilter === f
 									? "bg-accent text-foreground"
 									: "text-muted-foreground hover:text-foreground",
 							)}
 						>
-							{f === "teach" ? "Teaching" : f === "all" ? "All" : f === "practice" ? "Practice" : sessionKindOf(catalog, f)?.label ?? f}
+							{f === "teach" ? "Teaching" : f === "all" ? "All" : f === "practice" ? "Practice" : f === "voice" ? "Voice" : sessionKindOf(catalog, f)?.label ?? f}
 						</button>
 					))}
 				</div>

@@ -43,6 +43,8 @@ To save a readable transcript, right-click a teaching or practice session in the
 
 Add an [ElevenLabs API key](https://elevenlabs.io/app/settings/api-keys) with ElevenAgents write access under **Settings → Providers → Voice**, then tap the microphone in the phone app. The tutor speaks Spanish and covers concepts; written exercises stay in ordinary sessions. Calls use your ElevenLabs minutes. Your voice, the topic and, if you start from a session, your recent mistakes in it are sent to ElevenLabs and the model it runs.
 
+Finished conversations are saved on this computer and appear in its session list too, with a **Voice** filter. Open one to read what you explained, what is still open and the full conversation. **Continue** sends those points to the study session it started from, or to a new session, as your message. Conversations never count as answered exercises and never enter the plan or the graph by themselves.
+
 ## Dictation
 
 Choose an engine under **Settings → Providers → Dictation**. Existing Deepgram setups continue to work without changing settings; otherwise choose an engine explicitly, even if you already have API keys for other services.

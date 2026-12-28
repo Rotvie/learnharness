@@ -105,12 +105,12 @@ export function recordOfKind(catalog: KindCatalog, kind: ChatKind | undefined, h
 	return record ? { status: "plugin", record } : { status: "unavailable", label: null };
 }
 
-/** Sidebar filter segments (C3/J2): Teaching / Practice / each active plugin
- *  kind / All. Sessions of inactive kinds show under All only. */
-export type SessionFilter = "teach" | "practice" | "all" | `${string}:${string}`;
-export function sessionFilters(catalog: KindCatalog): SessionFilter[] {
-	return ["teach", "practice", ...catalog.sessionKinds.map((kind) => kind.id as SessionFilter), "all"];
+/** Sidebar filter segments (C3/J2): Teaching / Practice / Voice (once a
+ *  conversation exists) / each active plugin kind / All. Sessions of inactive kinds show under All only. */
+export type SessionFilter = "teach" | "practice" | "voice" | "all" | `${string}:${string}`;
+export function sessionFilters(catalog: KindCatalog, voice = false): SessionFilter[] {
+	return ["teach", "practice", ...(voice ? ["voice" as const] : []), ...catalog.sessionKinds.map((kind) => kind.id as SessionFilter), "all"];
 }
-export function matchesSessionFilter(kind: ChatKind | undefined, filter: SessionFilter): boolean {
+export function matchesSessionFilter(kind: ChatKind | "voice" | undefined, filter: SessionFilter): boolean {
 	return filter === "all" || (kind ?? "teach") === filter;
 }
