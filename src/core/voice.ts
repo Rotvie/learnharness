@@ -69,6 +69,7 @@ const BRIEF_ITEMS = 6;
 const ITEM_LIMIT = 400;
 const EARLIER_ITEM = 200;
 const EARLIER_TURN = 350;
+const EARLIER_GOODBYE = 900;
 
 const clip = (text: string, limit: number) => {
 	const flat = text.replace(/\s+/g, " ").trim();
@@ -392,17 +393,33 @@ export function voiceEarlier(talks: readonly Pick<VoiceRecord, "turns" | "unders
 	const say = wording(language);
 	const [last, ...older] = talks;
 	if (!last) return "";
-	const seen = new Set<string>();
-	const fresh = (items: string[], limit: number) => items.map(item => clip(item, EARLIER_ITEM))
-		.filter(item => !seen.has(item.toLowerCase()) && seen.add(item.toLowerCase())).slice(0, limit);
-	const part = (title: string, items: string[]) => items.length ? [`${title}\n${items.map(item => `- ${item}`).join("\n")}`] : [];
 	const name = (role: VoiceTurn["role"]) => role === "tutor" ? "Tutor" : say("Estudiante", "Learner");
+	const seen = new Set<string>();
+	const fresh = (items: string[], limit: number) => {
+		const kept: string[] = [];
+		for (const item of items.map(item => clip(item, EARLIER_ITEM))) {
+			if (kept.length === limit) break;
+			if (seen.has(item.toLowerCase())) continue;
+			seen.add(item.toLowerCase());
+			kept.push(item);
+		}
+		return kept;
+	};
+	// The newest talk speaks first: what it explained is no longer an older doubt.
+	const open = fresh(last.unclear, 6), explained = fresh(last.understood, 8);
+	const olderOpen = fresh(older.flatMap(talk => talk.unclear), 4), olderExplained = fresh(older.flatMap(talk => talk.understood), 6);
+	// The goodbye names what is open, usually at its end, and the recap can miss it.
+	const ending = last.turns.slice(-6).map((turn, index, turns) => {
+		const text = turn.text.replace(/\s+/g, " ").trim();
+		return `${name(turn.role)}: ${index < turns.length - 1 ? clip(text, EARLIER_TURN) : text.length > EARLIER_GOODBYE ? `…${text.slice(1 - EARLIER_GOODBYE)}` : text}`;
+	});
+	const part = (title: string, items: string[]) => items.length ? [`${title}\n${items.map(item => `- ${item}`).join("\n")}`] : [];
 	return inert([
 		say("Retoman una conversación anterior sobre este tema.", "You are resuming an earlier conversation about this topic."),
-		...part(say("Quedó pendiente:", "Left open:"), fresh(last.unclear, 6)),
-		...part(say("Pendiente de conversaciones más antiguas, quizá ya resuelto:", "Open in older conversations, perhaps settled since:"), fresh(older.flatMap(talk => talk.unclear), 4)),
-		...part(say("Ya explicó, según el resumen:", "Already explained, according to the recap:"), fresh(talks.flatMap(talk => talk.understood), 10)),
-		...part(say("Así terminó:", "How it ended:"), last.turns.slice(-6).map(turn => `${name(turn.role)}: ${clip(turn.text, EARLIER_TURN)}`)),
+		...part(say("Quedó pendiente:", "Left open:"), open),
+		...part(say("Pendiente de conversaciones más antiguas, quizá ya resuelto:", "Open in older conversations, perhaps settled since:"), olderOpen),
+		...part(say("Ya explicó, según el resumen:", "Already explained, according to the recap:"), [...explained, ...olderExplained]),
+		...part(say("Así terminó:", "How it ended:"), ending),
 	].join("\n\n"));
 }
 
@@ -423,7 +440,7 @@ Write in ${language === "en" ? "English" : "Latin American Spanish, keeping tech
 ## ${goal}
 One sentence: what the learner should be able to explain alone.
 ## ${motivation}
-The original problem, what was tried before, and how a person could have come to this idea. If the notes hold an earlier conversation, instead: what was left open and why it matters.
+The original problem, what was tried before, and how a person could have come to this idea. If the notes hold an earlier conversation, instead: what was left open and why it matters, or a new application if nothing is open.
 ## ${steps}
 Three or four, numbered. Each one: the core explanation, one small concrete example, what to draw, one open question, and the evidence that shows it was understood.
 ## ${limits}
@@ -435,7 +452,7 @@ At most five precise statements the tutor must not get wrong, with their conditi
 ## ${final}
 What a full explanation in the learner's own words has to connect.
 
-If the notes hold an earlier conversation, plan its continuation: the first step takes the first open point, what was already explained is not taught again unless a step needs it, and the examples are new ones.
+If the notes hold an earlier conversation, plan its continuation: the first step takes the first open point, or a new application if there is none, what was already explained is not taught again unless a step needs it, and the examples are new ones.
 
 Work out every number before writing it, and leave out what you cannot check. For drawings, say what they should show, without coordinates. Plain text and short sentences: the tutor speaks from this.`,
 		prompt: `Topic: ${clip(topic, VOICE_TOPIC_LIMIT)}
@@ -460,7 +477,7 @@ export function voiceVariables(topic: string, brief: string, language: VoiceLang
 	return {
 		topic: subject, brief,
 		plan: plan ?? (earlier
-			? say("No hay plan: decide tú el orden, empezando por lo que quedó pendiente.", "There is no plan: choose the order yourself, starting with what was left open.")
+			? say("No hay plan: decide tú el orden, empezando por lo que quedó pendiente o, si no hay nada, por una aplicación nueva.", "There is no plan: choose the order yourself, starting with what was left open or, if there is nothing, with a new application.")
 			: say("No hay plan: decide tú el orden, empezando por el problema que resuelve la idea.", "There is no plan: choose the order yourself, starting with the problem the idea solves.")),
 		opening: open ? say(`Hola. Seguimos con ${subject}. Nos quedó pendiente esto: ${open}. ¿Empezamos por ahí?`, `Hi. Back to ${subject}. We left this open: ${open}. Shall we start there?`)
 			: earlier ? say(`Hola. Seguimos con ${subject}. ¿Qué quieres entender mejor ahora?`, `Hi. Back to ${subject}. What do you want to understand better now?`)

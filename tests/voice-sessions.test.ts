@@ -10,7 +10,7 @@ import type { VoicePlanner } from "../src/server/voice-plan.ts";
 const temporary = mkdtempSync(join(tmpdir(), "lh-voice-"));
 process.env.LH_DATA_DIR = join(temporary, "data");
 process.env.LH_AUTH_FILE = join(temporary, "auth.json");
-const { readConversation, voiceAgentConfig, voiceBrief, voiceFollowUp, voicePlanPrompt, voiceVariables } = await import("../src/core/voice.ts");
+const { readConversation, voiceAgentConfig, voiceBrief, voiceEarlier, voiceFollowUp, voicePlanPrompt, voiceVariables } = await import("../src/core/voice.ts");
 const list = await import("../app/api/mobile/voice/route.ts");
 const one = await import("../app/api/mobile/voice/[id]/route.ts");
 const { stores } = await import("../src/server/stores.ts");
@@ -445,6 +445,17 @@ describe("going on from an earlier conversation", () => {
 			[{ fromId: "voice_missing00" }, 404], [{ fromId: talk("voice_fine00000"), topic: "PCA" }, 400], [{ fromId: 3 }, 400],
 		] as const) assert.equal((await list.POST(post(body))).status, status);
 		assert.equal(calls.length, 0);
+	});
+	it("lets a newer talk settle an older doubt, and hides nothing it did not show", () => {
+		const notes = voiceEarlier([{ turns: [], unclear: ["z"], understood: ["Por qué se centra"] }, { turns: [], unclear: ["Por qué se centra", "otra"], understood: [] }]);
+		assert.match(notes, /quizá ya resuelto:\n- otra\n/);
+		assert.match(notes, /según el resumen:\n- Por qué se centra/);
+		const many = Array.from({ length: 7 }, (_, index) => `duda ${index}`);
+		assert.match(voiceEarlier([{ turns: [], unclear: many, understood: [] }, { turns: [], unclear: ["duda 6"], understood: [] }]), /quizá ya resuelto:\n- duda 6/);
+	});
+	it("keeps the end of a long goodbye, where the open points are", () => {
+		const text = `${"Explicaste bien esto. ".repeat(60)}Queda pendiente el logaritmo discreto.`;
+		assert.match(voiceEarlier([{ turns: [{ role: "tutor", text }], unclear: [], understood: [] }]), /Tutor: ….*Queda pendiente el logaritmo discreto\.$/);
 	});
 	it("stays short however long the talks were", async () => {
 		const long = Array.from({ length: 12 }, (_, index) => `${index} ${"x".repeat(900)}`);
