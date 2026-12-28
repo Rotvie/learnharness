@@ -3,23 +3,15 @@ name: Mobile release
 on:
   push:
     tags: ["mobile-v*"]
-  # Rehearsal: build and test every package, without signing or publishing.
-  pull_request:
-    paths:
-      - .github/workflows/mobile-release.yml
-      - electron-builder*.yml
-      - scripts/smoke-mobile-beta.ts
-      - mobile/app.json
-      - mobile/package-lock.json
-      - mobile/plugins/**
-      - mobile/scripts/**
+  # Rehearsal: builds and tests every package, without signing or publishing.
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
   group: mobile-release-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: ${{ github.event_name != 'push' }}
 
 env:
   NEXT_TELEMETRY_DISABLED: "1"
@@ -70,18 +62,9 @@ jobs:
       - run: npm test --prefix mobile
 
   desktop:
-    name: Desktop (${{ matrix.name }})
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: mac-arm64
-            os: macos-15
-            target: --mac dmg --arm64
-          - name: ubuntu-x64
-            os: ubuntu-24.04
-            target: --linux deb --x64
-    runs-on: ${{ matrix.os }}
+    # GitHub never had a free Mac for this repository: the Mac app is built locally.
+    name: Desktop (ubuntu-x64)
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
@@ -101,15 +84,9 @@ jobs:
       - name: Package
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
-        run: npx electron-builder --config electron-builder.beta.yml ${{ matrix.target }} --publish never
-      - name: Pair with the packaged Mac app
-        if: runner.os == 'macOS'
-        run: |
-          app="dist/mac-arm64/LearnHarness Mobile Beta.app/Contents"
-          npx tsx scripts/smoke-mobile-beta.ts "$app/MacOS/LearnHarness Mobile Beta" "$app/Resources/server/standalone/server.js"
+        run: npx electron-builder --config electron-builder.beta.yml --linux deb --x64 --publish never
       # Installed as a user would, so the sandbox needs the package's AppArmor profile.
       - name: Install the Ubuntu package and pair with it
-        if: runner.os == 'Linux'
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y ./dist/*.deb
@@ -117,10 +94,8 @@ jobs:
           xvfb-run -a npx tsx scripts/smoke-mobile-beta.ts /usr/bin/learnharness-mobile-beta "$app/resources/server/standalone/server.js"
       - uses: actions/upload-artifact@v7
         with:
-          name: desktop-${{ matrix.name }}
-          path: |
-            dist/*.dmg
-            dist/*.deb
+          name: desktop-ubuntu-x64
+          path: dist/*.deb
           if-no-files-found: error
           retention-days: 7
 
@@ -158,9 +133,7 @@ jobs:
   # a person approves the environment.
   sign:
     name: Sign the APK
-    # GitHub often has no free Mac, so a missing Mac build does not stop the
-    # release. The download below does stop it when the Ubuntu app is missing.
-    if: ${{ !cancelled() && github.event_name == 'push' && needs.check.result == 'success' && needs.android.result == 'success' }}
+    if: github.event_name == 'push'
     needs: [check, desktop, android]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -173,11 +146,6 @@ jobs:
         with:
           name: android-unsigned
           path: built
-      - name: Require the Ubuntu app
-        uses: actions/download-artifact@v8
-        with:
-          name: desktop-ubuntu-x64
-          path: ubuntu
       - name: Sign
         env:
           KEYSTORE_BASE64: ${{ secrets.LH_ANDROID_KEYSTORE_BASE64 }}
@@ -198,8 +166,6 @@ jobs:
   draft:
     name: Draft release
     needs: sign
-    # Without this, a missing Mac build would skip the job.
-    if: ${{ !cancelled() && needs.sign.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -223,6 +189,4 @@ jobs:
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
             --draft --prerelease --latest=false --title "Mobile ${GITHUB_REF_NAME#mobile-v}" \
             --notes-file ../mobile/release-notes.md *
-          if ! ls ./*.dmg >/dev/null 2>&1; then
-            echo "::warning::No Mac build. Add it to the draft before publishing; see mobile/README.md."
-          fi
+          echo "::notice::Build the Mac app and add it to the draft before publishing; see mobile/README.md."

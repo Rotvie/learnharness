@@ -44,9 +44,14 @@ and the payloads are encrypted by the pairing protocol below.
 
 ### Releasing
 
-Phone and desktop apps are released together by
-`.github/workflows/mobile-release.yml`: the Android APK, and the Mac and Ubuntu
-desktop apps that can pair with it. The official desktop app cannot.
+Phone and desktop apps are released together: the Android APK, and the Mac and
+Ubuntu desktop apps that can pair with it. The official desktop app cannot.
+`.github/workflows/mobile-release.yml` builds the APK and the Ubuntu app. The Mac
+app is built locally, because GitHub never had a free Mac for this repository.
+
+Pull requests only run the tests; nothing is compiled there. Before tagging, start
+**Mobile release** by hand from the Actions tab: it builds and tests the same
+packages without signing or publishing.
 
 1. In a pull request, raise `android.versionCode` in `app.json` by one, and
    `version` when the app's version changes. Android refuses to update to an equal
@@ -54,17 +59,15 @@ desktop apps that can pair with it. The official desktop app cannot.
    the tag in the `git clone` command of `docs/mobile/install.md`.
 2. After merging, tag that commit of `ricardo/main` and push the tag:
    `mobile-v<version>-beta.<n>`. Never use `v…`, which is the desktop's own tag.
-3. The workflow builds every app and pairs each desktop app with the phone's
-   connection code. It then waits for approval of the `android-release`
+3. The workflow builds the APK and the Ubuntu app, and pairs that app with the
+   phone's connection code. It then waits for approval of the `android-release`
    environment before it signs the APK.
-4. If GitHub had no free Mac, the draft has no `.dmg` and the run shows a warning.
-   Run `npm run desktop:beta` on a clean checkout of the tag, then upload the `.dmg`
-   and a `SHA256SUMS.txt` that covers every file.
+4. Run `npm run desktop:beta` on a clean checkout of the tag, then add to the draft
+   the `.dmg` and a `SHA256SUMS.txt` that covers every file.
 5. Review the draft release and publish it as a **pre-release**. Never mark it as
    latest, because desktop updates read the latest release.
 
-Pull requests that change the packaging run the same builds without signing or
-publishing. To sign by hand, use `scripts/sign-android.sh`.
+To sign by hand, use `scripts/sign-android.sh`.
 
 Keep the keystore and its password backed up outside GitHub, which never shows a
 secret again. Without them, installed apps cannot be updated; everyone has to
