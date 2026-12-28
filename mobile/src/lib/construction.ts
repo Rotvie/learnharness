@@ -82,11 +82,26 @@ const isOn = (curve: Curve, { x, y }: Point, slack: number) => {
     (curve.mirror && Math.abs(height + y) <= slack)
   );
 };
-function slope(curve: Curve, { x, y }: Point): number {
+/** The slope at a point, or null at a corner, a jump or a vertical tangent. */
+function slope(curve: Curve, { x, y }: Point): number | null {
   const side =
-    curve.mirror && Math.abs(curve.at(x) + y) < 1e-6 && y < 0 ? -1 : 1;
-  const h = 1e-5 * Math.max(1, Math.abs(x));
-  return (side * (curve.at(x + h) - curve.at(x - h))) / (2 * h);
+    curve.mirror && y < 0 && Math.abs(curve.at(x) + y) < 1e-6 ? -1 : 1;
+  const middle = curve.at(x);
+  const across = (h: number) => (curve.at(x + h) - curve.at(x - h)) / (2 * h);
+  // On a smooth curve both sides agree better the closer they get.
+  const corner = (h: number) =>
+    Math.abs(curve.at(x + h) - 2 * middle + curve.at(x - h)) / h;
+  // Smaller steps only for a point next to where the curve ends.
+  for (let h = 1e-3 * Math.max(1, Math.abs(x)); h > 1e-7; h /= 4) {
+    const tilt = (4 * across(h / 2) - across(h)) / 3;
+    const finer = (4 * across(h / 4) - across(h / 2)) / 3;
+    if (!Number.isFinite(tilt) || !Number.isFinite(finer)) continue;
+    const slack = 1e-5 * (1 + Math.abs(finer));
+    if (Math.abs(tilt - finer) > slack) continue;
+    if (corner(h / 4) > slack && corner(h / 4) > 0.5 * corner(h)) return null;
+    return side * finer;
+  }
+  return null;
 }
 
 /** The crossings of a line and a curve that are not already in `line.known`. */
@@ -111,8 +126,9 @@ function crossings(line: Line, curve: Curve): Point[] {
   const middle = (a.x + b.x) / 2;
   const stops: number[] = [];
   // Off the round numbers, where the known crossings usually are.
-  for (let x = middle - REACH + 0.00137; x <= middle + REACH; x += STEP)
-    stops.push(x);
+  const count = Math.round((2 * REACH) / STEP);
+  for (let index = 0; index < count; index++)
+    stops.push(middle - REACH + 0.00137 + index * STEP);
   const ends = edges(curve.at, middle - REACH, middle + REACH, 6000);
   stops.push(...ends);
   stops.sort((one, two) => one - two);
@@ -124,7 +140,11 @@ function crossings(line: Line, curve: Curve): Point[] {
     if (left > 0 === right > 0) continue;
     const [root] = narrow((x) => rest(x) > 0, from, to);
     // A pole changes sign too, without being a crossing.
-    if (Math.abs(gap(root)) < 1e-6 * (1 + on(root) ** 2)) roots.push(root);
+    if (Math.abs(gap(root)) < 1e-6 * (1 + on(root) ** 2)) {
+      // At an inflection the line meets the curve again in the same point.
+      const same = known.find((point) => Math.abs(point.x - root) < 1e-3);
+      roots.push(same ? same.x : root);
+    }
   }
   // Where the two branches meet, the curve ends without changing sign.
   for (const end of ends)
@@ -140,6 +160,9 @@ function crossings(line: Line, curve: Curve): Point[] {
     )
     .map((x) => ({ x, y: on(x) }));
 }
+
+/** Beyond this nothing can be drawn, and steps of the search stop counting. */
+const LARGEST = 1e4;
 
 export function construct(shapes: Raw[]): Construction {
   const curves = new Map<string, Curve>();
@@ -157,6 +180,10 @@ export function construct(shapes: Raw[]): Construction {
     return fail("say the name of the curve");
   };
   const keep = (raw: Raw, at: Point): Raw => {
+    if (Math.abs(at.x) > LARGEST || Math.abs(at.y) > LARGEST)
+      return fail(
+        `(${round(at.x)}, ${round(at.y)}) is too far to draw: choose other points`,
+      );
     const name = nameOf(raw);
     if (name) {
       points.set(name, at);
@@ -211,14 +238,14 @@ export function construct(shapes: Raw[]): Construction {
         if (!isOn(curve, at, 1e-6))
           return fail(`${name} is not on the curve: give it with "on"`);
         const tilt = slope(curve, at);
-        const upright = Math.abs(at.y) < 1e-6 && curve.mirror;
-        if (!upright && !Number.isFinite(tilt))
+        const upright = curve.mirror && Math.abs(at.y) < 1e-6;
+        if (!upright && tilt === null)
           return fail(`the curve has no tangent at ${name}`);
         line = {
           a: at,
           b: upright
             ? { x: at.x, y: at.y + 1 }
-            : { x: at.x + 1, y: at.y + tilt },
+            : { x: at.x + 1, y: at.y + (tilt ?? 0) },
           known: [at, at],
         };
       } else {
@@ -259,7 +286,7 @@ export function construct(shapes: Raw[]): Construction {
         return fail(
           Math.abs(line.a.x - line.b.x) < 1e-9
             ? "that line is vertical and does not meet the curve again"
-            : "that line does not meet the curve again",
+            : "that line does not meet the curve again nearby",
         );
       const hint = numeric(raw.x);
       if (found.length > 1 && hint === null)

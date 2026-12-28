@@ -1,7 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { construct } from "./construction";
-import { readVisual, reportPlane, type Plane, type Shape } from "./visual";
+import {
+  readSequence,
+  readVisual,
+  reportPlane,
+  sampleWhole,
+  type Plane,
+  type Shape,
+} from "./visual";
 
 const E = {
   kind: "curve",
@@ -28,11 +35,13 @@ const near = (point: { x: number; y: number }, x: number, y: number) =>
     JSON.stringify(point),
   );
 const refused = (shapes: Record<string, unknown>[], reason: RegExp) => {
-  assert.match(reportPlane({ shapes }), reason);
+  assert.match(reportPlane({ shapes }).text, reason);
   assert.equal(readVisual({ tool: "draw_plane", shapes }), null);
 };
-const plane = (shapes: unknown[], before?: unknown) =>
-  readVisual({ tool: "draw_plane", shapes }, before) as Plane;
+const plane = (shapes: unknown[], ...earlier: unknown[][]) =>
+  readSequence(
+    [...earlier, shapes].map((item) => ({ tool: "draw_plane", shapes: item })),
+  ) as Plane;
 
 // The three lines the tutor drew wrong in a real talk, with their true answers.
 test("a line meets the curve a third time, on either branch", () => {
@@ -94,7 +103,7 @@ test("several crossings need a choice, and a pole is not one", () => {
   const pole = { kind: "curve", formula: "1/x", name: "E" };
   refused(
     [pole, on(-1, "P"), on(1, "Q"), L, R],
-    /does not meet the curve again/,
+    /does not meet the curve again nearby/,
   );
 });
 test("every point is inside the drawing, which is not flattened by the curve", () => {
@@ -112,7 +121,7 @@ test("every point is inside the drawing, which is not flattened by the curve", (
 test("the next step keeps what was there and never shrinks the scene", () => {
   const first = [E, P, on(1, "Q", true), L];
   const before = plane(first);
-  const next = plane([...first, R, S], { tool: "draw_plane", shapes: first });
+  const next = plane([...first, R, S], first);
   assert.deepEqual(next.kept, [true, true, true, true, false, false]);
   assert.ok(
     next.x[0] <= before.x[0] &&
@@ -120,15 +129,12 @@ test("the next step keeps what was there and never shrinks the scene", () => {
       next.y[0] <= before.y[0],
   );
   // The same names in another example are not the same scene.
-  const other = plane([E, on(0, "P"), on(2, "Q"), L], {
-    tool: "draw_plane",
-    shapes: first,
-  });
+  const other = plane([E, on(0, "P"), on(2, "Q"), L], first);
   assert.ok(other.kept.every((kept) => !kept));
 });
 test("the tutor is told where things are", () => {
   assert.equal(
-    reportPlane({ shapes: [E, P, on(1, "Q", true), L, R] }),
+    reportPlane({ shapes: [E, P, on(1, "Q", true), L, R] }).text,
     "Drawn. P = (-1, 2), above the x axis. Q = (1, -1.41), below the x axis. R = (2.91, -4.68), below the x axis.",
   );
 });
@@ -141,4 +147,47 @@ test("drawings from before still read the same", () => {
     old.shapes.map(({ kind }: Shape) => kind),
     ["curve", "point"],
   );
+});
+
+const touch = { kind: "line", tangent_at: "P", on: "E", name: "L" };
+const curve = (formula: string) => ({ kind: "curve", formula, name: "E" });
+test("a corner has no tangent, and an inflection meets itself", () => {
+  for (const formula of ["abs(x)", "max(0,x)"])
+    refused([curve(formula), on(0, "P"), touch], /no tangent at P/);
+  near(at([curve("x^3"), on(0, "P"), touch, R], "R"), 0, 0);
+  near(at([curve("x^3"), on(1, "P"), touch, R], "R"), -2, -8);
+  // Next to the tip there is little room on one side, and it is still smooth.
+  const tip = -1.8932;
+  const tilt = (3 * tip * tip - 2) / (2 * Math.sqrt(tip ** 3 - 2 * tip + 3));
+  const { shapes } = construct([E, on(tip, "P"), touch]);
+  const [x, y, x2, y2] = ["x", "y", "x2", "y2"].map((key) =>
+    Number(shapes[2][key]),
+  );
+  assert.ok(Math.abs((y2 - y) / (x2 - x) / tilt - 1) < 1e-4);
+  // Its next crossing is thousands of units away.
+  refused([E, on(tip, "P"), touch, R], /again nearby/);
+});
+test("huge numbers are refused at once", () => {
+  const started = Date.now();
+  refused([curve("x"), on(1e15, "P"), on(2e15, "Q"), L, R], /too far to draw/);
+  refused([curve("exp(x)"), on(21, "P"), touch], /too far to draw/);
+  assert.ok(Date.now() - started < 200);
+});
+test("the frame holds the curve between its points, and passes through them", () => {
+  const bowl = plane([curve("x^2-1"), on(-1, "P"), on(1, "Q")]);
+  assert.ok(bowl.y[0] < -1);
+  const spike = "exp(-10000*(x-0.017)^2)";
+  const drawn = plane([curve(spike), on(0.017, "P"), on(1, "Q")]);
+  const shape = drawn.shapes[0];
+  assert.ok(shape.kind === "curve");
+  const top = Math.max(
+    ...sampleWhole(shape.at, -2, 2, drawn.marks).map(({ y }) => y),
+  );
+  assert.ok(top > 0.999);
+});
+test("a scene keeps its frame over several steps", () => {
+  const base = [E, P, on(1, "Q", true), L];
+  const wide = plane([...base, R, S], base);
+  const later = plane(base, base, [...base, R, S], base);
+  assert.deepEqual([later.x, later.y], [wide.x, wide.y]);
 });

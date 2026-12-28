@@ -1,7 +1,13 @@
 /** Drawings the voice tutor asks for: a plane, bars or a diagram. The tutor's
  * model writes the arguments, so everything here is read defensively: a bad
  * shape is dropped and a drawing with nothing left is null. */
-import { construct, ConstructionError, edges, round } from "./construction";
+import {
+  construct,
+  ConstructionError,
+  edges,
+  round,
+  type Construction,
+} from "./construction";
 import { compileExpression } from "./expression";
 
 export type Tone = "main" | "second" | "muted";
@@ -43,6 +49,9 @@ export interface Plane {
   equal: boolean;
   /** Figures already on the board before this drawing. */
   kept: boolean[];
+  /** Where the points of a construction are, to draw its curves through them. */
+  marks: number[];
+  points: Construction["points"];
 }
 export interface Bars {
   kind: "bars";
@@ -211,20 +220,21 @@ export const sample = (
     const x = from + ((to - from) * index) / SAMPLES;
     return { x, y: at(x) };
   });
-/** Also where the curve begins or ends, so its two branches meet. */
+/** Closer together around the marked points, so the curve passes through them,
+ * and where it begins or ends, so its two branches meet. */
 export const sampleWhole = (
   at: (x: number) => number,
   from: number,
   to: number,
+  marks: number[] = [],
 ): Point[] =>
   [
     ...sample(at, from, to),
-    // Closer together near that end, where the curve can turn upright.
-    ...edges(at, from, to).flatMap((end) =>
+    ...[...edges(at, from, to), ...marks].flatMap((center) =>
       Array.from({ length: 17 }, (_, index) => {
         const step = (index - 8) / 8;
         const x =
-          end + (Math.sign(step) * step ** 2 * 3 * (to - from)) / SAMPLES;
+          center + (Math.sign(step) * step ** 2 * 3 * (to - from)) / SAMPLES;
         return { x, y: at(x) };
       }).filter(({ x, y }) => x >= from && x <= to && Number.isFinite(y)),
     ),
@@ -250,11 +260,21 @@ const trimmed = (values: number[]) => {
   return sorted.filter((value) => value >= low && value <= high);
 };
 
+/** One drawing is read by the report, the call and the screen: solved once. */
+const solved = new WeakMap<object, Construction>();
+function solve(shapes: unknown): Construction {
+  const known = Array.isArray(shapes) ? solved.get(shapes) : undefined;
+  if (known) return known;
+  const built = construct(list(shapes).slice(0, LIMITS.shapes));
+  if (Array.isArray(shapes)) solved.set(shapes, built);
+  return built;
+}
+
 function readPlane(
   raw: Record<string, unknown>,
   before: Plane | null,
 ): Plane | null {
-  const built = construct(list(raw.shapes).slice(0, LIMITS.shapes));
+  const built = solve(raw.shapes);
   const shapes = built.shapes
     .map((shape, index, all) =>
       readShape(
@@ -263,7 +283,13 @@ function readPlane(
       ),
     )
     .filter((shape) => shape !== null);
+  // Whole or not at all: the tutor must not speak of a line nobody sees.
+  if (built.exact && shapes.length < built.shapes.length)
+    throw new ConstructionError(
+      "one of the shapes could not be read, or is too large to draw",
+    );
   if (!shapes.length) return null;
+  const marks = built.exact ? built.points.map(({ at }) => at.x) : [];
   const fixed: Point[] = shapes.flatMap((shape) =>
     shape.kind === "arrow" || shape.kind === "segment"
       ? [shape.from, shape.to]
@@ -287,27 +313,32 @@ function readPlane(
       : curved && !xs.length
         ? [-3, 3]
         : span(curved ? xs : [0, ...xs], built.exact ? 0.35 : 0.12);
-  const heights = shapes.flatMap((shape) =>
-    shape.kind === "curve"
-      ? trimmed(sample(shape.at, x[0], x[1]).map(({ y }) => y)).flatMap((y) =>
-          shape.mirror ? [y, -y] : [y],
-        )
-      : shape.kind === "area"
-        ? [
-            0,
-            ...trimmed(
-              sample(shape.at, shape.from, shape.to).map(({ y }) => y),
-            ),
-          ]
-        : [],
-  );
-  // A construction is about its points: a steep curve must not shrink them.
+  // A construction is about its points: a steep curve must not shrink them, but
+  // what the curve does between them, and near their height, is part of it.
   const near = built.exact && fixed.length > 1;
-  const reach = 1.5 * Math.max(...fixed.map(({ y }) => Math.abs(y)));
-  const ys = [
-    ...fixed.map(({ y }) => y),
-    ...(near ? [0, ...heights.filter((y) => Math.abs(y) <= reach)] : heights),
+  const inner = [
+    Math.min(...fixed.map((at) => at.x)),
+    Math.max(...fixed.map((at) => at.x)),
   ];
+  const reach = 1.5 * Math.max(...fixed.map((at) => Math.abs(at.y)));
+  const heights = shapes.flatMap((shape) => {
+    if (shape.kind === "area")
+      return [
+        0,
+        ...trimmed(sample(shape.at, shape.from, shape.to).map(({ y }) => y)),
+      ];
+    if (shape.kind !== "curve") return [];
+    const seen = near
+      ? [
+          ...trimmed(sample(shape.at, inner[0], inner[1]).map((at) => at.y)),
+          ...sample(shape.at, x[0], x[1])
+            .map((at) => at.y)
+            .filter((y) => Math.abs(y) <= reach),
+        ]
+      : trimmed(sample(shape.at, x[0], x[1]).map((at) => at.y));
+    return shape.mirror ? seen.flatMap((y) => [y, -y]) : seen;
+  });
+  const ys = [...fixed.map((at) => at.y), ...(near ? [0] : []), ...heights];
   if (!ys.some(Number.isFinite)) return null;
   const plane: Plane = {
     kind: "plane",
@@ -318,6 +349,8 @@ function readPlane(
     yLabel: label(raw.y_label),
     equal: !curved || shapes.some(({ kind }) => kind === "cloud"),
     kept: shapes.map(() => false),
+    marks,
+    points: built.points,
   };
   // The same scene, one step further: it stays where it was and only grows.
   const known = new Set(before?.shapes.map(({ key }) => key));
@@ -339,22 +372,25 @@ function readPlane(
 }
 
 /** What the tutor is told about its drawing, before it speaks of it. */
-export function reportPlane(value: Record<string, unknown>): string {
+export function reportPlane(value: Record<string, unknown>): {
+  drawn: boolean;
+  text: string;
+} {
   try {
-    const { points } = construct(list(value.shapes).slice(0, LIMITS.shapes));
-    if (!readPlane(value, null)) return "Not drawn: no shape could be read.";
-    return [
-      "Drawn.",
-      ...points
-        .slice(0, LIMITS.shapes)
-        .map(
-          ({ name, at }) =>
-            `${name.slice(0, LIMITS.label)} = (${round(at.x)}, ${round(at.y)}), ${Math.abs(at.y) < 1e-9 ? "on the x axis" : at.y > 0 ? "above the x axis" : "below the x axis"}.`,
-        ),
-    ].join(" ");
+    const plane = readPlane(value, null);
+    if (!plane)
+      return { drawn: false, text: "Not drawn: no shape could be read." };
+    const places = plane.points.map(
+      ({ name, at }) =>
+        `${name.slice(0, LIMITS.label)} = (${round(at.x)}, ${round(at.y)}), ${Math.abs(at.y) < 1e-9 ? "on" : at.y > 0 ? "above" : "below"} the x axis.`,
+    );
+    return { drawn: true, text: ["Drawn.", ...places].join(" ") };
   } catch (error) {
     if (!(error instanceof ConstructionError)) throw error;
-    return `Not drawn: ${error.message}. The board still shows the previous drawing.`;
+    return {
+      drawn: false,
+      text: `Not drawn: ${error.message}. The board did not change.`,
+    };
   }
 }
 
@@ -394,12 +430,14 @@ function readFlow(raw: Record<string, unknown>): Flow | null {
   };
 }
 
-/** `previous`: the board before this one, which this drawing may continue. */
-export function readVisual(value: unknown, previous?: unknown): Visual | null {
+/** `before`: the drawing it may continue, already read. */
+export function readVisual(
+  value: unknown,
+  before: Visual | null = null,
+): Visual | null {
   const raw = record(value);
   if (raw.tool === "draw_plane") {
     try {
-      const before = previous ? readVisual(previous) : null;
       return readPlane(raw, before?.kind === "plane" ? before : null);
     } catch (error) {
       if (error instanceof ConstructionError) return null;
@@ -410,6 +448,12 @@ export function readVisual(value: unknown, previous?: unknown): Visual | null {
   if (raw.tool === "draw_flow") return readFlow(raw);
   return null;
 }
+
+/** One drawing of a call, with the scene that the ones before it built up. */
+export const readSequence = (values: unknown[]): Visual | null =>
+  values
+    .slice(-LIMITS.steps)
+    .reduce<Visual | null>((before, value) => readVisual(value, before), null);
 
 /** Round axis marks: about `count` of them, at 1, 2 or 5 times a power of ten. */
 export function ticks([low, high]: [number, number], count = 4): number[] {

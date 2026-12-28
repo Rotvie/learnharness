@@ -1,29 +1,30 @@
 import { useMemo } from "react";
 import { Text, View } from "react-native";
 import type { VoiceBoard } from "../lib/voice";
-import { readVisual } from "../lib/visual";
+import { readSequence } from "../lib/visual";
 import { ui } from "../theme";
 import { Prose } from "./Prose";
 import { VisualView } from "./Visual";
 
 /** One board: its title, the drawing and the formula that goes with it. */
 export function VoiceBoardView({
-  board,
-  previous,
+  boards,
+  index,
   animate,
   maxHeight,
   background,
 }: {
-  board: VoiceBoard;
-  /** The board before it, which this drawing may continue. */
-  previous?: VoiceBoard;
+  /** Every board of the call: a drawing may continue the ones before it. */
+  boards: VoiceBoard[];
+  index: number;
   animate?: boolean;
   maxHeight?: number;
   background?: string;
 }) {
+  const board = boards[index];
   const visual = useMemo(
-    () => readVisual(board.visual, previous?.visual),
-    [board.visual, previous?.visual],
+    () => readSequence(boards.slice(0, index + 1).map((item) => item.visual)),
+    [boards, index],
   );
   return (
     <View>

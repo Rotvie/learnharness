@@ -290,7 +290,7 @@ function PlaneView({
     };
     const drawn = plane.shapes.map((shape) => {
       if (shape.kind === "curve") {
-        const whole = sampleWhole(shape.at, x[0], x[1]);
+        const whole = sampleWhole(shape.at, x[0], x[1], plane.marks);
         const below = shape.mirror
           ? trace(
               whole.map(({ x, y }) => place({ x, y: -y })),
@@ -508,7 +508,11 @@ function PlaneView({
                     <Path
                       d={points
                         .map((from, at) => {
-                          const to = between(from, feet[at], landing);
+                          const to = between(
+                            from,
+                            feet[at],
+                            plane.kept[index] ? 1 : landing,
+                          );
                           return `M${from.x.toFixed(1)} ${from.y.toFixed(1)}L${to.x.toFixed(1)} ${to.y.toFixed(1)}`;
                         })
                         .join("")}
@@ -523,7 +527,11 @@ function PlaneView({
                     <Path
                       d={dots(
                         points.map((from, at) =>
-                          between(from, feet[at], landing),
+                          between(
+                            from,
+                            feet[at],
+                            plane.kept[index] ? 1 : landing,
+                          ),
                         ),
                         3,
                       )}

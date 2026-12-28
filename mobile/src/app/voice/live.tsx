@@ -154,10 +154,13 @@ function LiveCall() {
           ["show_on_screen", ...DRAWINGS].map((tool) => [
             tool,
             (input: Record<string, unknown>) => {
+              // The tutor waits for the report before speaking of the drawing,
+              // and a refused one leaves the board as it was.
+              const report = tool === "draw_plane" ? reportPlane(input) : null;
+              if (report && !report.drawn) return report.text;
               dispatch({ type: "board", board: boardOf(tool, input) });
               setBoard(null);
-              // The tutor waits for this before speaking of the drawing.
-              if (tool === "draw_plane") return reportPlane(input);
+              return report?.text;
             },
           ]),
         ),
@@ -428,8 +431,8 @@ function LiveCall() {
               ) : current ? (
                 <VoiceBoardView
                   key={shown}
-                  board={current}
-                  previous={call.boards[shown - 1]}
+                  boards={call.boards}
+                  index={shown}
                   animate={board === null}
                   maxHeight={Math.max(
                     180,
