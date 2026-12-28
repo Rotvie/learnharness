@@ -336,7 +336,7 @@ export function voiceBrief(messages: readonly LhMessage[], language: VoiceLangua
 
 export function voiceVariables(topic: string, brief: string, language: VoiceLanguage = "es") {
 	const subject = inert(clip(topic, VOICE_TOPIC_LIMIT));
-	return { topic: subject, brief, opening: wording(language)(`Hola. Hoy vamos con ${subject}. ¿Qué parte quieres entender mejor?`, `Hi. Today we are looking at ${subject}. Which part do you want to understand better?`) };
+	return { topic: subject, brief, opening: wording(language)(`Hola. Hoy vamos con ${subject}. ¿Qué parte quieres entender mejor?`, `Hi. Today's topic: ${subject}. Which part do you want to understand better?`) };
 }
 
 const lines = (value: unknown): string[] => typeof value === "string"

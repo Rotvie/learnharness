@@ -114,7 +114,7 @@ describe("a tutor per language", () => {
 		const created = calls.filter(call => call.path === "/v1/convai/agents/create").map(call => call.body as ReturnType<typeof voiceAgentConfig>);
 		assert.deepEqual(created.map(config => config.conversation_config.agent.language), ["es", "en"]);
 		assert.notEqual(created[0]!.conversation_config.tts.voice_id, created[1]!.conversation_config.tts.voice_id);
-		assert.match(start.variables.opening!, /^Hi\. Today/);
+		assert.match(start.variables.opening!, /^Hi\. Today's topic: PCA\./);
 		assert.equal(start.variables.brief, "Free topic: there are no notes.");
 		assert.equal(voiceStore.get(start.id)?.language, "en");
 		assert.ok(voiceStore.agent("es") && voiceStore.agent("en"));
