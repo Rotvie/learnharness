@@ -108,6 +108,16 @@ async function mintToken(language: VoiceLanguage): Promise<string> {
 	return minted.token;
 }
 
+/** The phone's gateway gives up at 30 s. Setting up the tutor is several requests
+ * to ElevenLabs; a slow one goes on by itself, and the next try finds it done. */
+const START_LIMIT_MS = 28_000;
+function inTime<T>(work: Promise<T>, limit: number): Promise<T> {
+	let timer: ReturnType<typeof setTimeout>;
+	return Promise.race([work, new Promise<never>((_, reject) => {
+		timer = setTimeout(() => reject(new VoiceError("ElevenLabs is taking too long. Try again in a moment.", 504)), limit);
+	})]).finally(() => clearTimeout(timer));
+}
+
 /** Longer than any call can last (`max_duration_seconds`), with room to spare. */
 const CALL_OVER_MS = 25 * 60_000;
 const tried = new Map<string, number>();
@@ -130,7 +140,7 @@ export function listVoiceSessions(): Response {
 			.map(({ id, topic, startedAt, status, seconds }): VoiceSummary => ({ id, topic, startedAt, status, seconds })),
 	}, NO_STORE);
 }
-export function startVoiceSession(request: Request, planner?: VoicePlanner): Promise<Response> {
+export function startVoiceSession(request: Request, planner?: VoicePlanner, limit = START_LIMIT_MS): Promise<Response> {
 	return respond(async () => {
 		const body = await request.json().catch(() => null) as { topic?: unknown; chatId?: unknown; language?: unknown; plan?: unknown } | null;
 		const typed = typeof body?.topic === "string" ? body.topic.trim() : "";
@@ -149,7 +159,7 @@ export function startVoiceSession(request: Request, planner?: VoicePlanner): Pro
 		let token: string, plan: string | null;
 		try {
 			const planning = body.plan === true && keyValue("ELEVENLABS_API_KEY") ? planVoiceCall({ topic, brief, language, signal: waiting.signal }, planner) : null;
-			[token, plan] = await Promise.all([mintToken(language), planning]);
+			[token, plan] = await inTime(Promise.all([mintToken(language), planning]), limit);
 		} finally { clearTimeout(timer); waiting.abort(); }
 		const record: VoiceRecord = {
 			version: 1, id: `voice_${randomUUID().replaceAll("-", "")}`, topic, language, chatId: chat?.id ?? null,

@@ -437,6 +437,30 @@ describe("the plan before a call", () => {
 		assert.equal(refused.status, 502);
 		assert.ok(stopped);
 	});
+	it("is made by the app's own route, which Next.js calls with a second argument", async () => {
+		// No strong model is set here: the reason shows that the real planner ran.
+		stores.settingsStore.writeSettings({ version: 1 } as never);
+		const warn = console.warn, said: string[] = [];
+		console.warn = (line: string) => { said.push(line); };
+		try { assert.equal((await (list.POST as (...args: unknown[]) => Promise<Response>)(post({ topic: "ECC", plan: true }), { params: undefined })).status, 200); }
+		finally { console.warn = warn; }
+		assert.match(said.join(), /no strong model is set/);
+	});
+	it("never logs what a provider says", async () => {
+		const warn = console.warn, said: string[] = [];
+		console.warn = (line: string) => { said.push(line); };
+		try { await start(async () => { throw new Error("400: private lesson"); }); }
+		finally { console.warn = warn; }
+		assert.doesNotMatch(said.join(), /private/);
+	});
+	it("answers before the gateway gives up, however slow ElevenLabs is", async () => {
+		const quick = globalThis.fetch;
+		globalThis.fetch = () => new Promise(resolve => setTimeout(() => resolve(Response.json({ agent_id: "a", token: "t" })), 60));
+		const response = await startVoiceSession(post({ topic: "ECC" }), undefined, 20);
+		assert.equal(response.status, 504);
+		await new Promise(resolve => setTimeout(resolve, 300));
+		globalThis.fetch = quick;
+	});
 	it("fits inside what the gateway and the phone wait", () => {
 		const read = (file: string, pattern: RegExp) => Number(readFileSync(join(process.cwd(), file), "utf8").match(pattern)![1]!.replace("_", ""));
 		const gateway = read("electron/mobile/gateway.cjs", /controller\.abort\(\), ([\d_]+)\)/);
