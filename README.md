@@ -6,40 +6,56 @@
   </picture>
 </p>
 
-<p align="center"><strong>An agent harness for learning.</strong></p>
-
-> [!IMPORTANT]
-> **This is an unofficial fork that adds an iPhone, iPad and Android app.** The phone connects to LearnHarness on your computer. The official desktop app cannot pair with it, so you need the desktop build from this fork.
->
-> | Device | Install |
-> |---|---|
-> | Mac (Apple Silicon), Ubuntu 24.04 (x64) | [Download](https://github.com/Rotvie/learnharness/releases) · [steps](docs/mobile/install.md#1-install-the-desktop-app) |
-> | iPhone, iPad | [Build it with a Mac and Xcode](docs/mobile/install.md#iphone-and-ipad); there is no download yet |
-> | Android (experimental) | [Download](https://github.com/Rotvie/learnharness/releases) · [steps](docs/mobile/install.md#android) |
->
-> Report problems with these builds in [this fork's issues](https://github.com/Rotvie/learnharness/issues). The phone app started as [rauldoesnothing's iOS companion](https://github.com/amosblomqvist/learnharness/pull/1181). After [What this fork adds](#what-this-fork-adds), everything is the original README, and its download links lead to the official app.
+<p align="center"><strong>An agent harness for learning. On your computer, iPhone, iPad and Android.</strong></p>
 
 <p align="center">
-  <a href="https://learnharness.ai">Download</a> ·
+  <a href="#what-you-can-do">Features</a> ·
+  <a href="#install">Install</a> ·
   <a href="#how-it-works">How it works</a> ·
   <a href="docs/README.md">Documentation</a> ·
-  <a href="https://github.com/amosblomqvist/learnharness/issues">Issues</a> ·
-  <a href="https://discord.gg/5tCHHQEB2e">Discord</a>
+  <a href="https://github.com/Rotvie/learnharness/issues">Issues</a>
 </p>
 
-## What this fork adds
+A tutor that finds out what you already understand and builds from there, one question at a time. This fork of [LearnHarness](https://github.com/amosblomqvist/learnharness) takes it off the desk: study from your phone or tablet, or talk an idea through out loud.
 
-- **Learn on your phone or tablet.** Lessons, quizzes and practice from the computer, on iPhone, iPad and Android. Answer in writing or with a photo of your work.
-- **Talk with a voice tutor.** From the phone app, pick a concept and talk it through. The tutor asks one question at a time, draws while it speaks and has you explain the idea back. The computer then keeps what you explained and what is still open, and can send it to a study session. The tutor speaks Spanish or English, and needs your own [ElevenLabs key](docs/getting-started.md#voice-sessions-on-the-phone).
-- **Cold practice.** Ask for a problem without being told which idea it needs. When your saved sessions have one that is due, the tutor picks it. Then it asks you to defend a step. [How it works](docs/getting-started.md#start-a-session)
-- **Lab themes and Continue.** Lab Light and Lab Dark are under Settings → Appearance. Continue, on the home screen, reopens the question that is waiting for you.
+<p align="center">
+  <img src="docs/assets/fork-ipad-voice.png" width="820" alt="LearnHarness on an iPad: the session list beside the recap of a voice conversation about elliptic curves, with the tutor's drawing of P + Q">
+</p>
 
-> [!NOTE]
-> Of these, the current download, beta 3, includes only the phone app and the desktop app it connects to. Voice, cold practice, the Lab themes and Continue come with the next beta. Until then, build the [desktop](docs/development.md) and [phone](mobile/README.md) apps from this branch.
+*A voice conversation on the iPad: what you explained, what is still open, and what the tutor drew.*
 
-![A lesson in the Lab Dark theme, with a question waiting for an answer](docs/assets/fork-session.png)
+## What you can do
 
-![The recap of a voice conversation: what the learner explained and what is still open](docs/assets/fork-voice.png)
+| Pick up where you left off | Learn step by step | Answer and say how sure you are |
+|:---:|:---:|:---:|
+| <img src="docs/assets/fork-iphone-home.png" width="250" alt="The session list on an iPhone, with a Continue button for the question that is waiting"> | <img src="docs/assets/fork-iphone-lesson.png" width="250" alt="A lesson on PCA on an iPhone, with formulas"> | <img src="docs/assets/fork-iphone-quiz.png" width="250" alt="A quiz on an iPhone with an answer chosen, a confidence scale and buttons to add a photo"> |
+
+- **Learn anywhere.** Your lessons, quizzes and practice on iPhone, iPad and Android. Type, dictate, or send a photo of your handwritten work.
+- **Talk with a voice tutor.** Pick a concept and talk it through, in Spanish or English. The tutor asks one question at a time, draws while it speaks and has you explain the idea back.
+- **Keep talking.** Every conversation saves what you explained and what is still open. The next call starts from there, or you can continue by text.
+- **Practice cold.** Solve a problem without being told which idea it needs, then defend a step. [How it works](docs/getting-started.md#start-a-session)
+- **Continue in one tap.** The home screen takes you straight back to the question that is waiting.
+- **Your computer, your data.** Pair the phone with a QR code. Your sessions and API keys live on your computer.
+
+The same session on the computer, in the Lab Dark theme:
+
+![A lesson on the computer in the Lab Dark theme, with a question waiting for an answer](docs/assets/fork-session.png)
+
+## Install
+
+You need two apps from this fork: one on your computer, one on your phone.
+
+| Device | Get it |
+|---|---|
+| Mac (Apple Silicon), Ubuntu 24.04 (x64) | [Download](https://github.com/Rotvie/learnharness/releases) · [steps](docs/mobile/install.md#1-install-the-desktop-app) |
+| iPhone, iPad | [Build it with Xcode](docs/mobile/install.md#iphone-and-ipad) |
+| Android (experimental) | [Download](https://github.com/Rotvie/learnharness/releases) · [steps](docs/mobile/install.md#android) |
+
+The current download, beta 3, has the phone app with lessons, quizzes and practice. Voice, cold practice, Continue and the Lab themes come in the next beta; to use them today, build the [desktop](docs/development.md) and [phone](mobile/README.md) apps from this branch. Voice uses your own [ElevenLabs key](docs/getting-started.md#voice-sessions-on-the-phone).
+
+This is an unofficial fork. The phone app started as [rauldoesnothing's iOS companion](https://github.com/amosblomqvist/learnharness/pull/1181). From here on, this is the original README, and its downloads are the official desktop app, which does not pair with the phone.
+
+---
 
 ## About LearnHarness
 
