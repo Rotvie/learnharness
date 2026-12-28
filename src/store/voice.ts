@@ -3,6 +3,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { PATHS } from "../../config.ts";
+import { emit } from "../core/events.ts";
 import type { VoiceRecord } from "../core/voice.ts";
 import { removeLeftoverTemps, writeFileAtomicSync } from "./atomic-write.ts";
 
@@ -26,6 +27,7 @@ export const voiceStore = {
 	save(record: VoiceRecord): void {
 		if (!ID.test(record.id)) throw new Error("Invalid voice session id");
 		writeJson(record.id, record);
+		emit("voice-changed", {});
 	},
 	list(): VoiceRecord[] {
 		let names: string[];

@@ -12,12 +12,17 @@ import { MobileInputError, prepareMobileAction } from "./mobile-session-input.ts
 export function listMobileSessions(): Response {
 	return Response.json({ chats: listChats().map(({ id, title, kind, createdAt, updatedAt, pendingQuestion, pendingProblem }) => ({ id, title, kind: mobileKind(kind), createdAt, updatedAt, pendingQuestion, pendingProblem, busy: isTurnRunning(id) })) });
 }
+/** A session made on the server, stamped with the new-session model. */
+export function createNativeSession(title: string, kind?: "practice") {
+	const chat = createChat(titleFromPrompt(title), kind);
+	const strong = stores.settingsStore.readSettings()?.models?.strong;
+	if (strong?.model) stores.chatStore.saveSettings(chat.id, { model: { provider: strong.model.provider, id: strong.model.id }, thinkingLevel: strong.thinkingLevel });
+	return chat;
+}
 export async function createMobileSession(req: Request): Promise<Response> {
 	const body = await req.json().catch(() => null) as { title?: unknown; kind?: unknown } | null;
 	if (!body || typeof body !== "object" || Array.isArray(body) || (body.title !== undefined && (typeof body.title !== "string" || body.title.length > 1000)) || (body.kind !== undefined && body.kind !== "teach" && body.kind !== "practice")) return Response.json({ error: "Expected title and teach/practice kind." }, { status: 400 });
-	const chat = createChat(titleFromPrompt(typeof body.title === "string" && body.title.trim() ? body.title : "Untitled session"), body.kind === "practice" ? "practice" : undefined);
-	const strong = stores.settingsStore.readSettings()?.models?.strong;
-	if (strong?.model) stores.chatStore.saveSettings(chat.id, { model: { provider: strong.model.provider, id: strong.model.id }, thinkingLevel: strong.thinkingLevel });
+	const chat = createNativeSession(typeof body.title === "string" && body.title.trim() ? body.title : "Untitled session", body.kind === "practice" ? "practice" : undefined);
 	return Response.json({ id: chat.id, title: chat.title });
 }
 export async function getMobileSession(id: string): Promise<Response> {

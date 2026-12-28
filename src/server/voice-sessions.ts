@@ -1,11 +1,17 @@
-/** Voice sessions for the paired phone. This computer keeps the ElevenLabs key,
+/** Voice sessions: held on the paired phone, listed on both. This computer keeps the ElevenLabs key,
  * owns the agent and mints one short-lived token per call; audio goes straight
  * from the phone to ElevenLabs. The finished call is read back by its id, so a
  * phone that dies mid-call loses nothing. */
 import { createHash, randomUUID } from "node:crypto";
-import { readConversation, voiceAgentConfig, voiceBrief, voiceVariables, VOICE_TOPIC_LIMIT, type VoiceRecord } from "../core/voice.ts";
+import { readConversation, voiceAgentConfig, voiceBrief, voiceFollowUp, voiceVariables, VOICE_TOPIC_LIMIT, type VoiceRecap, type VoiceRecord, type VoiceSummary } from "../core/voice.ts";
 import { voiceStore } from "../store/voice.ts";
+import { slotsConfigured } from "../core/settings.ts";
+import type { ChatInput } from "../core/input-events.ts";
 import { getChat } from "./chats.ts";
+import { handleChatInput } from "./chat-handler.ts";
+import { MobileInputError, prepareMobileAction } from "./mobile-session-input.ts";
+import { createNativeSession } from "./mobile-sessions.ts";
+import { stores } from "./stores.ts";
 import { keyValue } from "./keys.ts";
 
 const API = "https://api.elevenlabs.io";
@@ -114,7 +120,7 @@ export function listVoiceSessions(): Response {
 	return Response.json({
 		available: Boolean(keyValue("ELEVENLABS_API_KEY")),
 		sessions: voiceStore.list().filter(record => record.conversationId)
-			.map(({ id, topic, startedAt, status, seconds }) => ({ id, topic, startedAt, status, seconds })),
+			.map(({ id, topic, startedAt, status, seconds }): VoiceSummary => ({ id, topic, startedAt, status, seconds })),
 	}, NO_STORE);
 }
 export function startVoiceSession(request: Request): Promise<Response> {
@@ -166,8 +172,10 @@ function settle(record: VoiceRecord): Promise<VoiceRecord> {
 }
 const view = (record: VoiceRecord) => {
 	const { version: _version, conversationId: _conversation, ...rest } = record;
-	// `busy` makes the phone poll faster while the recap is being written.
-	return Response.json({ ...rest, busy: record.status === "processing" }, NO_STORE);
+	const chat = record.chatId ? getChat(record.chatId) : null;
+	// `busy` makes the reader poll faster while the recap is being written.
+	const recap: VoiceRecap = { ...rest, chat: chat && { id: chat.id, title: chat.title }, busy: record.status === "processing" };
+	return Response.json(recap, NO_STORE);
 };
 export function getVoiceSession(id: string): Promise<Response> {
 	return respond(async () => {
@@ -193,4 +201,51 @@ export function updateVoiceSession(id: string, request: Request): Promise<Respon
 		voiceStore.save(next);
 		return view(next);
 	});
+}
+
+const sending = new Map<string, Promise<string>>();
+/** Sends the recap to its study session, or to a new one it then belongs to.
+ * Repeating it only answers with that session: the recap is sent once. */
+export function continueVoiceSession(id: string, runTurn: (id: string, input: ChatInput) => Promise<Response> = handleChatInput): Promise<Response> {
+	return respond(async () => {
+		let run = sending.get(id);
+		if (!run) {
+			run = send(id, runTurn).finally(() => sending.delete(id));
+			sending.set(id, run);
+		}
+		return Response.json({ chatId: await run }, NO_STORE);
+	});
+}
+async function send(id: string, runTurn: (id: string, input: ChatInput) => Promise<Response>): Promise<string> {
+	const record = voiceStore.get(id);
+	if (!record) throw new VoiceError("Voice session not found.", 404);
+	if (record.status !== "done") throw new VoiceError("This conversation has no recap yet.", 409);
+	let chat = record.chatId ? getChat(record.chatId) : null;
+	if (chat && record.sentAt) return chat.id;
+	if (!slotsConfigured(stores.settingsStore.readSettings()?.models)) throw new VoiceError("Set up your models first: Settings → Models.", 503);
+	const next: VoiceRecord = { ...record };
+	if (!chat) {
+		chat = createNativeSession(record.topic);
+		next.chatId = chat.id;
+		// Saved before sending, so a retry after a failure reuses this session.
+		voiceStore.save(next);
+	}
+	let response: Response;
+	try {
+		const action = prepareMobileAction(chat, { type: "text", text: voiceFollowUp(record) });
+		if (action.kind !== "turn") throw new Error("Expected a turn.");
+		response = await runTurn(chat.id, action.input);
+	} catch (error) {
+		if (error instanceof MobileInputError) throw new VoiceError(error.status === 409 ? "That session has an open question. Answer it first, then come back." : error.message, error.status);
+		throw error;
+	}
+	if (!response.ok) {
+		// A refused turn answers with JSON or with plain text.
+		const text = await response.text();
+		let reason: unknown = text;
+		try { reason = (JSON.parse(text) as { error?: unknown }).error; } catch { /* plain text */ }
+		throw new VoiceError(typeof reason === "string" && reason ? reason : "The session could not take the message.", response.status);
+	}
+	voiceStore.save({ ...next, sentAt: new Date().toISOString() });
+	return chat.id;
 }

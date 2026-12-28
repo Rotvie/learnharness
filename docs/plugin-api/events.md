@@ -50,6 +50,7 @@ export interface ServerEvents {
     };
     "activity-changed": Record<string, never>;
     "chats-changed": Record<string, never>;
+    "voice-changed": Record<string, never>;
     "sources-changed": Record<string, never>;
     "subscriptions-changed": Record<string, never>;
     "record-changed": {
@@ -83,6 +84,7 @@ export interface ServerEvents {
 - ["jobs-changed".chatId](#serverevents-jobs-changedchatid)
 - ["activity-changed"](#serverevents-activity-changed)
 - ["chats-changed"](#serverevents-chats-changed)
+- ["voice-changed"](#serverevents-voice-changed)
 - ["sources-changed"](#serverevents-sources-changed)
 - ["subscriptions-changed"](#serverevents-subscriptions-changed)
 - ["record-changed"](#serverevents-record-changed)
@@ -164,6 +166,14 @@ The session list changed (create, delete, title).
 
 ```ts
 "chats-changed": Record<string, never>;
+```
+
+### ServerEvents "voice-changed"
+
+A saved voice conversation changed.
+
+```ts
+"voice-changed": Record<string, never>;
 ```
 
 ### ServerEvents "sources-changed"

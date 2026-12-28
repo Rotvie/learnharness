@@ -61,6 +61,12 @@ transcript for 7 days and no audio. Records live in `voice/` in the data folder.
 They never enter the graph, and open points reach a study session only when the
 learner sends them.
 
+The desktop window reads the same records through `GET /api/voice` and
+`GET /api/voice/:id`, where `chat` is the linked session if it still exists.
+`POST /api/voice/:id/continue` → `{chatId}` sends the recap to that session, or
+to a new one it is then linked to. It sends once: `sentAt` marks it, and later
+calls only answer with the session. Every saved change emits `voice-changed`.
+
 ## Snapshot
 
 ```ts

@@ -3,16 +3,22 @@ import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSy
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, afterEach, beforeEach, describe, it } from "node:test";
+import { fauxAssistantMessage, fauxText, fauxThinking, fauxToolCall } from "@earendil-works/pi-ai";
 import type { LhMessage } from "../src/core/native-messages.ts";
 
 const temporary = mkdtempSync(join(tmpdir(), "lh-voice-"));
 process.env.LH_DATA_DIR = join(temporary, "data");
 process.env.LH_AUTH_FILE = join(temporary, "auth.json");
-const { readConversation, voiceAgentConfig, voiceBrief, voiceVariables } = await import("../src/core/voice.ts");
+const { readConversation, voiceAgentConfig, voiceBrief, voiceFollowUp, voiceVariables } = await import("../src/core/voice.ts");
 const list = await import("../app/api/mobile/voice/route.ts");
 const one = await import("../app/api/mobile/voice/[id]/route.ts");
 const { stores } = await import("../src/server/stores.ts");
-const { createChat } = await import("../src/server/chats.ts");
+const { createChat, getChat, listChats } = await import("../src/server/chats.ts");
+const { voiceStore } = await import("../src/store/voice.ts");
+const { continueVoiceSession } = await import("../src/server/voice-sessions.ts");
+const { subscribe } = await import("../src/core/events.ts");
+const desktopList = await import("../app/api/voice/route.ts");
+const desktopOne = await import("../app/api/voice/[id]/route.ts");
 const realFetch = globalThis.fetch;
 const previousKey = process.env.ELEVENLABS_API_KEY;
 after(() => {
@@ -246,5 +252,83 @@ describe("reading a call", () => {
 	});
 	it("tolerates missing parts", () => {
 		assert.deepEqual(readConversation(null), { settled: false, seconds: 0, turns: [], boards: [], understood: [], unclear: [] });
+	});
+});
+
+describe("voice on the computer", () => {
+	const finished = (chatId: string | null = null, status: "done" | "processing" = "done") => {
+		const id = `voice_${Math.random().toString(36).slice(2).padEnd(12, "0")}`;
+		voiceStore.save({ version: 1, id, topic: "PCA", chatId, startedAt: "2026-12-27T21:00:00.000Z", conversationId: "conv_1", status, seconds: 1200, turns: [], boards: [], understood: ["Usa los eigenvectores"], unclear: ["Por qué se centra"] });
+		return id;
+	};
+	const models = () => stores.settingsStore.writeSettings({ version: 1, models: Object.fromEntries(["strong", "cheap", "vision"].map(slot => [slot, { model: { provider: "anthropic", id: "x" }, thinkingLevel: "medium" }])) } as never);
+	const sent: { id: string; text: string }[] = [];
+	const accept = async (id: string, input: unknown) => { sent.push({ id, text: (input as { text: string }).text }); return Response.json({ ok: true }); };
+	beforeEach(() => { sent.length = 0; models(); });
+
+	it("lists and opens what the phone saved, without a key or a call out", async () => {
+		delete process.env.ELEVENLABS_API_KEY;
+		const chat = createChat("Linear Algebra");
+		const id = finished(chat.id);
+		assert.deepEqual((await (await desktopList.GET()).json()).sessions, [{ id, topic: "PCA", startedAt: "2026-12-27T21:00:00.000Z", status: "done", seconds: 1200 }]);
+		const recap = await (await desktopOne.GET(new Request("http://x"), context(id))).json();
+		assert.deepEqual(recap.chat, { id: chat.id, title: "Linear Algebra" });
+		assert.ok(!("conversationId" in recap));
+		assert.equal((await desktopOne.GET(new Request("http://x"), context("voice_missing00"))).status, 404);
+		assert.equal(calls.length, 0);
+	});
+	it("announces every saved change", () => {
+		const seen: string[] = [];
+		const stop = subscribe(event => { seen.push(event.type); });
+		finished();
+		stop();
+		assert.deepEqual(seen, ["voice-changed"]);
+	});
+	it("continues a loose conversation in a new session, once", async () => {
+		const id = finished();
+		const [first, second] = await Promise.all([continueVoiceSession(id, accept), continueVoiceSession(id, accept)]);
+		const { chatId } = await first.json();
+		assert.equal((await second.json()).chatId, chatId);
+		assert.equal((await (await continueVoiceSession(id, accept)).json()).chatId, chatId);
+		assert.equal(getChat(chatId)?.title, "PCA");
+		assert.equal(getChat(chatId)?.settings?.model?.id, "x");
+		assert.deepEqual(sent, [{ id: chatId, text: voiceFollowUp(voiceStore.get(id)!) }]);
+		assert.equal(voiceStore.get(id)?.chatId, chatId);
+	});
+	it("continues in its own session, and starts another only if that one was deleted", async () => {
+		const chat = createChat("Statistics");
+		const id = finished(chat.id);
+		assert.equal((await (await continueVoiceSession(id, accept)).json()).chatId, chat.id);
+		stores.chatStore.deleteChat(chat.id);
+		const { chatId } = await (await continueVoiceSession(id, accept)).json();
+		assert.notEqual(chatId, chat.id);
+		assert.equal(sent.length, 2);
+	});
+	it("reuses the new session when the first send fails", async () => {
+		const id = finished();
+		const refused = await continueVoiceSession(id, async () => new Response("Choose a model.", { status: 503 }));
+		assert.equal(refused.status, 503);
+		assert.equal((await refused.json()).error, "Choose a model.");
+		const count = listChats().length, linked = voiceStore.get(id)?.chatId;
+		assert.equal(voiceStore.get(id)?.sentAt, undefined);
+		assert.equal((await (await continueVoiceSession(id, accept)).json()).chatId, linked);
+		assert.equal(listChats().length, count);
+	});
+	it("never answers an open question, and creates nothing it cannot use", async () => {
+		const chat = createChat("Open");
+		stores.chatStore.saveMessages(chat.id, [{ ...fauxAssistantMessage([fauxToolCall("probe", { question: "Closest planet?", options: [{ label: "Venus", value: "venus" }, { label: "Mercury", value: "mercury" }], correctAnswer: "mercury", explanation: "" }, { id: "q" })], { stopReason: "toolUse" }), id: "assistant_q" } as LhMessage]);
+		const open = await continueVoiceSession(finished(chat.id), accept);
+		assert.equal(open.status, 409);
+		assert.match((await open.json()).error, /open question/);
+		const count = listChats().length;
+		assert.equal((await continueVoiceSession(finished(null, "processing"), accept)).status, 409);
+		stores.settingsStore.writeSettings({ version: 1 } as never);
+		assert.equal((await continueVoiceSession(finished(), accept)).status, 503);
+		assert.equal(listChats().length, count);
+		assert.equal(sent.length, 0);
+	});
+	it("writes only the points that exist", () => {
+		assert.doesNotMatch(voiceFollowUp({ topic: "PCA", understood: [], unclear: ["x"] }), /Pude explicar/);
+		assert.match(voiceFollowUp({ topic: "PCA", understood: ["y"], unclear: [] }), /Compruébalo/);
 	});
 });

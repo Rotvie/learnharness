@@ -26,6 +26,27 @@ export interface VoiceRecord {
 	boards: VoiceBoard[];
 	understood: string[];
 	unclear: string[];
+	/** When this computer sent the recap to the study session. Sent only once. */
+	sentAt?: string;
+}
+/** One conversation in a list. */
+export type VoiceSummary = Pick<VoiceRecord, "id" | "topic" | "startedAt" | "status" | "seconds">;
+/** The recap this computer shows. */
+export type VoiceRecap = Omit<VoiceRecord, "version" | "conversationId"> & {
+	/** The study session it belongs to, while that session exists. */
+	chat: { id: string; title: string } | null;
+	busy: boolean;
+};
+
+/** What the learner sends to a study session to go on from a conversation. */
+export function voiceFollowUp({ topic, understood, unclear }: Pick<VoiceRecord, "topic" | "understood" | "unclear">): string {
+	const points = (title: string, items: string[]) => items.length ? [`${title}\n${items.map(item => `- ${item}`).join("\n")}`] : [];
+	return [
+		`Conversé por voz sobre «${topic}».`,
+		...points("Pude explicar:", understood),
+		...points("Me quedó pendiente:", unclear),
+		unclear.length ? "Ayúdame a resolver lo pendiente, empezando por lo más básico." : "Compruébalo con una pregunta y sigamos desde ahí.",
+	].join("\n\n");
 }
 
 export const VOICE_TOPIC_LIMIT = 200;
