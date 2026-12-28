@@ -3,7 +3,7 @@
  * from the phone to ElevenLabs. The finished call is read back by its id, so a
  * phone that dies mid-call loses nothing. */
 import { createHash, randomUUID } from "node:crypto";
-import { readConversation, voiceAgentConfig, voiceBrief, voiceFollowUp, voiceVariables, VOICE_TOPIC_LIMIT, type VoiceRecap, type VoiceRecord, type VoiceSummary } from "../core/voice.ts";
+import { readConversation, voiceAgentConfig, voiceBrief, voiceFollowUp, voiceVariables, VOICE_LANGUAGES, VOICE_TOPIC_LIMIT, type VoiceLanguage, type VoiceRecap, type VoiceRecord, type VoiceSummary } from "../core/voice.ts";
 import { voiceStore } from "../store/voice.ts";
 import { slotsConfigured } from "../core/settings.ts";
 import type { ChatInput } from "../core/input-events.ts";
@@ -17,6 +17,8 @@ import { keyValue } from "./keys.ts";
 const API = "https://api.elevenlabs.io";
 /** "David": Latin American Spanish, made for step-by-step teaching. */
 const VOICE = { id: "dQ0C8BEdKF2odmELvNee", owner: "2d6237506f7d86cc72d7d8f454f94d0760c71ca60d3d7ffa7cc72c1f35227db3", name: "LearnHarness tutor" };
+/** "Matilda": American English, one of ElevenLabs' default voices, so no account has to add it. */
+const ENGLISH_VOICE = "XrExE9yKIg1WjnnlVkGX";
 /** One of ElevenLabs' default voices, for accounts that cannot add library voices. */
 const FALLBACK_VOICE = "EXAVITQu4vr4xnSDxMaL";
 const NO_STORE = { headers: { "Cache-Control": "no-store" } };
@@ -52,7 +54,8 @@ async function respond(run: () => Promise<Response>): Promise<Response> {
 	}
 }
 
-async function chooseVoice(): Promise<string> {
+async function chooseVoice(language: VoiceLanguage): Promise<string> {
+	if (language === "en") return ENGLISH_VOICE;
 	try {
 		const added = await api("POST", `/v1/voices/add/${VOICE.owner}/${VOICE.id}`, { new_name: VOICE.name });
 		return typeof added.voice_id === "string" ? added.voice_id : VOICE.id;
@@ -61,14 +64,16 @@ async function chooseVoice(): Promise<string> {
 		throw error;
 	}
 }
-let preparing: Promise<string> | null = null;
-/** Creates the agent once, and updates it when this app's definition changes. */
-function ensureAgent(): Promise<string> {
-	preparing ??= (async () => {
-		const hash = createHash("sha256").update(JSON.stringify([voiceAgentConfig(""), VOICE])).digest("hex");
-		const saved = voiceStore.agent();
+const preparing = new Map<VoiceLanguage, Promise<string>>();
+/** Creates each language's agent once, and updates it when this app's definition changes. */
+function ensureAgent(language: VoiceLanguage): Promise<string> {
+	const running = preparing.get(language);
+	if (running) return running;
+	const run = (async () => {
+		const hash = createHash("sha256").update(JSON.stringify([voiceAgentConfig("", language), language === "en" ? ENGLISH_VOICE : VOICE])).digest("hex");
+		const saved = voiceStore.agent(language);
 		if (saved?.hash === hash) return saved.agentId;
-		const config = voiceAgentConfig(await chooseVoice());
+		const config = voiceAgentConfig(await chooseVoice(language), language);
 		let agentId = saved?.agentId;
 		if (agentId) {
 			try { await api("PATCH", `/v1/convai/agents/${agentId}`, config); }
@@ -82,19 +87,20 @@ function ensureAgent(): Promise<string> {
 			if (typeof created.agent_id !== "string") throw new VoiceError("ElevenLabs did not create the tutor.", 502);
 			agentId = created.agent_id;
 		}
-		voiceStore.saveAgent({ agentId, hash });
+		voiceStore.saveAgent(language, { agentId, hash });
 		return agentId;
-	})().finally(() => { preparing = null; });
-	return preparing;
+	})().finally(() => preparing.delete(language));
+	preparing.set(language, run);
+	return run;
 }
-async function mintToken(): Promise<string> {
-	const mint = async () => api("GET", `/v1/convai/conversation/token?agent_id=${encodeURIComponent(await ensureAgent())}`);
+async function mintToken(language: VoiceLanguage): Promise<string> {
+	const mint = async () => api("GET", `/v1/convai/conversation/token?agent_id=${encodeURIComponent(await ensureAgent(language))}`);
 	let minted: Record<string, unknown>;
 	try { minted = await mint(); }
 	catch (error) {
 		// The agent was deleted on ElevenLabs, or the key now belongs to another account.
 		if (!(error instanceof VoiceError) || error.upstream !== 404) throw error;
-		voiceStore.saveAgent({ agentId: voiceStore.agent()?.agentId ?? "", hash: "" });
+		voiceStore.saveAgent(language, { agentId: voiceStore.agent(language)?.agentId ?? "", hash: "" });
 		minted = await mint();
 	}
 	if (typeof minted.token !== "string") throw new VoiceError("ElevenLabs returned no call token.", 502);
@@ -125,22 +131,25 @@ export function listVoiceSessions(): Response {
 }
 export function startVoiceSession(request: Request): Promise<Response> {
 	return respond(async () => {
-		const body = await request.json().catch(() => null) as { topic?: unknown; chatId?: unknown } | null;
+		const body = await request.json().catch(() => null) as { topic?: unknown; chatId?: unknown; language?: unknown } | null;
 		const typed = typeof body?.topic === "string" ? body.topic.trim() : "";
 		if (!body || typed.length > VOICE_TOPIC_LIMIT || (body.chatId !== undefined && typeof body.chatId !== "string")) throw new VoiceError(`Expected a topic of up to ${VOICE_TOPIC_LIMIT} characters or a session.`, 400);
+		// A phone app from before the choice sends no language, and expects Spanish.
+		const language = VOICE_LANGUAGES.find(item => item === (body.language ?? "es"));
+		if (!language) throw new VoiceError("This tutor speaks Spanish or English.", 400);
 		const chat = typeof body.chatId === "string" ? getChat(body.chatId) : null;
 		if (typeof body.chatId === "string" && !chat) throw new VoiceError("Session not found.", 404);
 		const topic = typed || chat?.title || "";
 		if (!topic) throw new VoiceError("Choose a topic to talk about.", 400);
-		const token = await mintToken();
+		const token = await mintToken(language);
 		const record: VoiceRecord = {
-			version: 1, id: `voice_${randomUUID().replaceAll("-", "")}`, topic, chatId: chat?.id ?? null,
+			version: 1, id: `voice_${randomUUID().replaceAll("-", "")}`, topic, language, chatId: chat?.id ?? null,
 			startedAt: new Date().toISOString(), conversationId: null, status: "active",
 			seconds: 0, turns: [], boards: [], understood: [], unclear: [],
 		};
 		voiceStore.prune(Date.now() - 86_400_000);
 		voiceStore.save(record);
-		return Response.json({ id: record.id, topic, token, variables: voiceVariables(topic, chat ? voiceBrief(chat.messages) : "Tema libre: no hay notas.") }, NO_STORE);
+		return Response.json({ id: record.id, topic, token, variables: voiceVariables(topic, chat ? voiceBrief(chat.messages, language) : language === "en" ? "Free topic: there are no notes." : "Tema libre: no hay notas.", language) }, NO_STORE);
 	});
 }
 

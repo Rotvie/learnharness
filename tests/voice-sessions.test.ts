@@ -96,6 +96,43 @@ describe("agent definition", () => {
 	});
 });
 
+describe("a tutor per language", () => {
+	it("says everything in the chosen language, with the same tools", () => {
+		const es = voiceAgentConfig("v").conversation_config.agent, en = voiceAgentConfig("v", "en").conversation_config.agent;
+		assert.deepEqual([es.language, en.language], ["es", "en"]);
+		const shape = (value: unknown): unknown => Array.isArray(value) ? value.map(shape)
+			: value && typeof value === "object" ? Object.fromEntries(Object.entries(value).map(([key, item]) => [key, key === "description" && typeof item === "string" ? "" : shape(item)])) : value;
+		assert.deepEqual(shape(en.prompt.tools), shape(es.prompt.tools));
+		assert.equal(en.prompt.prompt.match(/^(?:#|-) /gm)?.length, es.prompt.prompt.match(/^(?:#|-) /gm)?.length, "both prompts hold the same rules");
+		assert.doesNotMatch(JSON.stringify(voiceAgentConfig("v", "en")), /[áéíóúñ¿¡]/i);
+		for (const name of ["topic", "brief"]) assert.ok(en.prompt.prompt.includes(`{{${name}}}`));
+	});
+	it("keeps one agent for each, and remembers the language in the record", async () => {
+		await begin();
+		const start = await begin({ topic: "PCA", language: "en" });
+		await begin({ topic: "PCA", language: "en" });
+		const created = calls.filter(call => call.path === "/v1/convai/agents/create").map(call => call.body as ReturnType<typeof voiceAgentConfig>);
+		assert.deepEqual(created.map(config => config.conversation_config.agent.language), ["es", "en"]);
+		assert.notEqual(created[0]!.conversation_config.tts.voice_id, created[1]!.conversation_config.tts.voice_id);
+		assert.match(start.variables.opening!, /^Hi\. Today/);
+		assert.equal(start.variables.brief, "Free topic: there are no notes.");
+		assert.equal(voiceStore.get(start.id)?.language, "en");
+		assert.ok(voiceStore.agent("es") && voiceStore.agent("en"));
+	});
+	it("uses Spanish for a phone that does not send one, and refuses others", async () => {
+		const start = await begin();
+		assert.match(start.variables.opening!, /^Hola/);
+		assert.equal(voiceStore.get(start.id)?.language, "es");
+		assert.equal((await list.POST(post({ topic: "PCA", language: "fr" }))).status, 400);
+	});
+	it("writes the notes and the follow-up in it", () => {
+		assert.equal(voiceBrief(quiz("a", "x", "What is rank?", { correct: false, thinking: "rows" }), "en"), "- Got wrong: What is rank? Their reasoning: rows");
+		const said = { topic: "PCA", understood: ["y"], unclear: ["x"] };
+		assert.match(voiceFollowUp({ ...said, language: "en" }), /^I talked through "PCA"[\s\S]*Still open for me:\n- x/);
+		assert.match(voiceFollowUp(said), /^Conversé/);
+	});
+});
+
 describe("hanging up", () => {
 	it("tells the phone when the tutor ends the call", () => {
 		const { agent, conversation } = voiceAgentConfig("v").conversation_config;
