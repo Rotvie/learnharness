@@ -20,7 +20,7 @@ before(async () => {
 			return { path: resolved, base: path.dirname(resolved), content: await fs.readFile(resolved, "utf8") };
 		},
 	});
-	css = compiler.build(["font-prose", "font-sans", "font-title", "font-ui", "font-mono"]);
+	css = compiler.build(["font-prose", "font-sans", "font-title", "font-ui", "font-mono", "uppercase", "tracking-wide", "tracking-wider", "tracking-widest"]);
 });
 
 function rules(selector: string): string[] {
@@ -42,9 +42,9 @@ it("no compiled font-family declaration bypasses the reading setting via the loa
 });
 
 it("mono chrome/code and the independent serif title remain separate font contracts", () => {
-	for (const selector of [".font-ui", ".font-mono"]) {
-		assert.match(rules(selector)[0]!, /font-family:\s*var\(--font-jetbrains\), ui-monospace, SFMono-Regular, monospace;/);
-	}
+	assert.match(rules(".font-mono")[0]!, /font-family:\s*var\(--font-jetbrains\), ui-monospace, SFMono-Regular, monospace;/);
+	assert.match(rules(".font-ui")[0]!, /font-family:\s*var\(--lh-font-ui, var\(--font-jetbrains\)\), ui-monospace, SFMono-Regular, monospace;/,
+		"a theme's look may set the interface face; code never follows it");
 	assert.match(rules("body")[0]!, /font-family:\s*var\(--font-ui\);/);
 	assert.match(rules(".font-title").join("\n"), /font-family:\s*var\(--font-title\);/);
 	assert.match(css, /--font-title:\s*"lh-cmu", serif;/);
@@ -57,8 +57,16 @@ it("reading-family repair does not change reading/input size, leading, or title 
 	assert.match(rules(".lh-input")[0]!, /font-family:\s*var\(--font-prose\);/);
 	assert.match(rules(".lh-input")[0]!, /font-size:\s*var\(--lh-prose-size\);/);
 	assert.match(rules(".lh-input")[0]!, /line-height:\s*1\.25;/);
-	assert.match(rules(".font-title").join("\n"), /font-weight:\s*900;/);
+	assert.match(rules(".font-title").join("\n"), /font-weight:\s*var\(--lh-title-weight, 900\);/);
 	for (const selector of [".font-prose", ".font-sans"]) {
 		assert.doesNotMatch(rules(selector).join("\n"), /font-size:|line-height:/);
+	}
+});
+
+it("the label-case token wins over Tailwind's own uppercase, and tracking reads its tokens", () => {
+	const declared = [...rules(".uppercase").join("\n").matchAll(/text-transform:\s*([^;]+);/g)].map(match => match[1]);
+	assert.equal(declared.at(-1), "var(--lh-label-case, uppercase)");
+	for (const step of ["wide", "wider", "widest"]) {
+		assert.match(rules(`.tracking-${step}`)[0]!, new RegExp(`letter-spacing:\\s*var\\(--tracking-${step}\\);`));
 	}
 });

@@ -117,6 +117,7 @@ export const DEFAULT_READING_FONT = "Source Sans 3";
  *  for tests. */
 export const CURATED_FALLBACK_FONTS: readonly string[] = [
 	"Arial",
+	"Chivo",
 	"CMU Serif",
 	"Courier New",
 	"Georgia",

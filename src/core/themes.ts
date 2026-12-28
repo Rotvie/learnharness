@@ -65,6 +65,10 @@ export interface ThemeFile {
 	name: string;
 	mode: ThemeMode;
 	colors: ThemeColors;
+	/** Chrome beyond color. "lab": sans interface type, sentence-case
+	 *  labels, the accent on primary actions and selection. Absent = the
+	 *  app's own chrome. */
+	look?: "lab";
 }
 
 /** A theme in the catalog: a preset (`builtin`) or an imported file,
@@ -100,7 +104,8 @@ export function parseThemeFile(raw: unknown): { ok: true; theme: ThemeFile } | {
 		if (!isHex(c[key])) return { ok: false, error: `colors.${key} must be a #hex color` };
 		colors[key] = c[key];
 	}
-	return { ok: true, theme: { name: r.name.trim(), mode: r.mode, colors } };
+	if (r.look !== undefined && r.look !== "lab") return { ok: false, error: 'look must be "lab" when present' };
+	return { ok: true, theme: { name: r.name.trim(), mode: r.mode, colors, ...(r.look ? { look: r.look } : {}) } };
 }
 
 /** The sanitizer form: the theme, or null when anything is off. */
@@ -140,7 +145,8 @@ function builtin(name: string, mode: ThemeMode, c: ThemeColors): Theme {
  *  accents; orange accent, blue/purple/aqua emphasis. Ivory: warm ivory
  *  page, terracotta accent, blue/green/clay emphasis. Pastel: a gray-cream
  *  page with soft green, purple and orange inks. NvChad Onedark: base46's
- *  onedark. */
+ *  onedark. Lab Light/Dark: neutral page, hairlines and one blue, with the
+ *  "lab" look. */
 export const BUILTIN_THEMES: readonly Theme[] = [
 	{
 		id: DEFAULT_THEME_ID,
@@ -203,6 +209,22 @@ export const BUILTIN_THEMES: readonly Theme[] = [
 		accent: "#61afef", bold: "#c882e7", italic: "#a3b8ef", code: "#e7c787",
 		error: "#e06c75", success: "#98c379", warning: "#e7c787",
 	}),
+	{
+		...builtin("Lab Light", "light", {
+			background: "#ffffff", surface: "#f7f7f8", border: "#dedee2", text: "#17171b", textMuted: "#575860",
+			accent: "#1257ad", bold: "#17171b", italic: "#17171b", code: "#1257ad",
+			error: "#c5302a", success: "#1f7a45", warning: "#946200",
+		}),
+		look: "lab",
+	},
+	{
+		...builtin("Lab Dark", "dark", {
+			background: "#101013", surface: "#18181c", border: "#2c2c33", text: "#ededf0", textMuted: "#9a9ba5",
+			accent: "#7fb0f5", bold: "#ededf0", italic: "#ededf0", code: "#7fb0f5",
+			error: "#f0716a", success: "#5cc48a", warning: "#e3b341",
+		}),
+		look: "lab",
+	},
 ];
 
 /** The app's original dark palette, and the fallback for a missing id. */
@@ -286,8 +308,46 @@ export function themeVars(c: ThemeColors, mode: ThemeMode): Record<string, strin
 	};
 }
 
+/** `amount` of `over` mixed into `base` (0–1), as #rrggbb. */
+function mixHex(base: string, over: string, amount: number): string {
+	const channels = (hex: string) => [1, 3, 5].map((i) => parseInt(shiftHex(hex, 0).slice(i, i + 2), 16));
+	const o = channels(over);
+	return `#${channels(base).map((c, i) => Math.round(c + (o[i]! - c) * amount).toString(16).padStart(2, "0")).join("")}`;
+}
+
+/** The variables a theme's `look` adds over themeVars. The stylesheet
+ *  carries the default for each, so a theme without a look sets none. */
+export function themeLookVars(theme: Pick<ThemeFile, "look" | "mode">, c: ThemeColors): Record<string, string> {
+	if (theme.look !== "lab") return {};
+	return {
+		"--primary": c.accent,
+		"--accent": mixHex(c.background, c.accent, theme.mode === "dark" ? 0.16 : 0.08),
+		"--lh-font-ui": '"Chivo", var(--font-chivo), ui-sans-serif, system-ui, sans-serif',
+		"--lh-label-case": "none",
+		"--lh-title-weight": "650",
+		"--tracking-wide": "0em",
+		"--tracking-wider": "0em",
+		"--tracking-widest": "0em",
+	};
+}
+
+/** Every variable the active theme puts on <html>, overrides applied. The
+ *  first paint and the live provider both use it, so they cannot differ. */
+export function activeThemeVars(
+	theme: ThemeFile,
+	appearance: Pick<AppearanceSettings, "background" | "colors" | "mdRendering"> | undefined,
+): Record<string, string> {
+	const colors = effectiveColors(theme, appearance);
+	return { ...themeVars(colors, theme.mode), ...themeLookVars(theme, colors) };
+}
+
 /** Export: the active theme with every override applied — importing the
  *  file back reproduces exactly what is on screen. */
 export function exportThemeFile(theme: ThemeFile, appearance: AppearanceSettings | undefined): ThemeFile {
-	return { name: theme.name, mode: theme.mode, colors: effectiveColors(theme, appearance) };
+	return {
+		name: theme.name,
+		mode: theme.mode,
+		colors: effectiveColors(theme, appearance),
+		...(theme.look ? { look: theme.look } : {}),
+	};
 }

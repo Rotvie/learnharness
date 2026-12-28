@@ -4,6 +4,12 @@
 @source not inline("container");
 
 @custom-variant dark (&:is(.dark *));
+/* Label case follows the theme's look (src/core/themes.ts themeLookVars);
+   without one, labels stay uppercase. Tracking utilities already read
+   --tracking-*, which the same look sets. */
+@utility uppercase {
+	text-transform: var(--lh-label-case, uppercase);
+}
 /* A ring marks what Enter presses, so a mouse-focused control shows none
    (components/focus-origin.ts). */
 @custom-variant focus-visible (&:focus-visible:not([data-lh-mouse-focus]));
@@ -139,7 +145,7 @@
 	   (Source Sans 3 by default). The loading-face variables attach in
 	   app/layout.tsx. Keep the sans alias pointed at the RUNTIME prose token,
 	   not the loading face, so font-sans also honors Appearance changes. */
-	--font-ui: var(--font-jetbrains), ui-monospace, SFMono-Regular, monospace;
+	--font-ui: var(--lh-font-ui, var(--font-jetbrains)), ui-monospace, SFMono-Regular, monospace;
 	--font-mono: var(--font-jetbrains), ui-monospace, SFMono-Regular, monospace;
 	--font-sans: var(--font-prose);
 	/* The modular type ladder — each size carries its own line-height.
@@ -445,7 +451,7 @@ body {
    font takes it, and CMU (a single 700 face) snaps to its nearest
    available weight — the same rendering it already had. */
 .font-title {
-	font-weight: 900;
+	font-weight: var(--lh-title-weight, 900);
 }
 
 .lh-prose :where(strong, b) {
@@ -590,6 +596,31 @@ blockquote[data-streamdown="blockquote"] { padding-left: var(--lh-md-quote-inset
 
 .dock-variant {
 	animation: dock-variant-in 120ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+/* Press feedback on the actions that move a lesson forward: down fast,
+   back a little slower. */
+.lh-press {
+	transition:
+		background-color 150ms,
+		color 150ms,
+		opacity 150ms,
+		scale 140ms ease-out;
+}
+
+.lh-press:active:not(:disabled) {
+	scale: 0.98;
+	transition-duration: 150ms, 150ms, 150ms, 80ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.dock-variant {
+		animation: none;
+	}
+
+	.lh-press:active:not(:disabled) {
+		scale: none;
+	}
 }
 
 /* ============================================================

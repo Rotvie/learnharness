@@ -32,13 +32,13 @@ import {
 	useState,
 } from "react";
 import {
+	activeThemeVars,
 	BUILTIN_THEMES,
 	DISCLOSURE_KINDS,
 	effectiveColors,
 	FACTORY_SETTINGS,
 	resolveExpandByDefault,
 	resolveTheme,
-	themeVars,
 	type AppearanceSettings,
 	type RenderedMode,
 	type Theme,
@@ -74,18 +74,19 @@ export function resolveAppearance(delta: AppearanceSettings | undefined) {
  *  without being installed: an installed copy wins by name, the bundled
  *  one fills in otherwise. Exported for the font menu and tests. */
 export const BUNDLED_READING_FONTS: Readonly<Record<string, string>> = {
+	"Chivo": "var(--font-chivo)",
 	"JetBrains Mono": "var(--font-jetbrains)",
 };
 
 /** THE mapping: resolved appearance + active theme → the CSS variables to
  *  set on <html>. Colors: the theme with every override applied
- *  (core/themes.ts effectiveColors → themeVars). Type knobs: absent
+ *  (core/themes.ts activeThemeVars). Type knobs: absent
  *  entries leave the stylesheet value in place. Pure — exported for tests. */
 export function appearanceVars(
 	a: ReturnType<typeof resolveAppearance>,
 	theme: Theme,
 ): Record<string, string> {
-	const vars: Record<string, string> = themeVars(effectiveColors(theme, a), theme.mode);
+	const vars: Record<string, string> = activeThemeVars(theme, a);
 	if (a.fontFamily !== null) {
 		const bundled = BUNDLED_READING_FONTS[a.fontFamily];
 		vars["--font-prose"] = `"${a.fontFamily}", ${bundled ? `${bundled}, ` : ""}var(--font-sans3), ui-sans-serif, system-ui, sans-serif`;
@@ -195,7 +196,7 @@ export function AppearanceProvider({
 	// A refreshed server layout can rewrite <html>'s class/style while the
 	// mounted provider retains a newer local save. Reapply that live state
 	// when the server-rendered palette changes, even within the same mode.
-	const serverKey = JSON.stringify(themeVars(effectiveColors(initialTheme, initialAppearance), initialTheme.mode));
+	const serverKey = JSON.stringify(activeThemeVars(initialTheme, initialAppearance));
 	const key = useMemo(() => JSON.stringify([vars, serverKey]), [vars, serverKey]);
 	// REMOVAL is half the job (owner repro, fix wave): a later write that
 	// OMITS a var (empty font = factory, serif toggle back on) must clear

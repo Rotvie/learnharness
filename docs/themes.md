@@ -1,14 +1,19 @@
 # Themes
 
 **Settings → Appearance → Theme** sets the app's UI palette.
-LearnHarness ships eleven presets: Default (the original dark palette), Catppuccin
-Latte, Frappé, Macchiato and Mocha, Rosé Pine and Rosé Pine Dawn, Gruvbox Dark, Ivory, Pastel, and NvChad Onedark.
+LearnHarness ships thirteen presets: Default (the original dark palette), Catppuccin
+Latte, Frappé, Macchiato and Mocha, Rosé Pine and Rosé Pine Dawn, Gruvbox Dark, Ivory, Pastel, NvChad Onedark, Lab Light and Lab Dark.
 Each theme declares whether it is dark or light. The native window background
 follows the effective background, including your override; native control symbols
 choose a contrasting ink. Mermaid diagrams follow the theme's light/dark mode.
 Generated figures keep their own colors and existing inversion controls. Plugins
 that use the app's CSS tokens inherit them; plugin-specific palettes and artwork
 are not rewritten.
+
+Lab Light and Lab Dark also carry a *look*: a sans interface font (Chivo), labels in
+sentence case, and the accent on primary buttons and selection. The reading font,
+session-name serif, heading weight and transcript width stay your own Appearance
+settings; Chivo is bundled as a reading font.
 
 ## Overriding single colors
 
@@ -50,7 +55,7 @@ shape:
 
 All twelve colors are required, as `#rgb` or `#rrggbb` hex. `mode` is `"dark"` or
 `"light"`. A file with a missing or invalid key is refused, and the error names
-the key.
+the key. The optional `"look": "lab"` adds the Lab look to any palette.
 
 | Key | Where it shows |
 |---|---|

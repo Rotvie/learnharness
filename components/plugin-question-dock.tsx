@@ -176,7 +176,7 @@ export function PluginQuestionDockContent({ viewReader, widthPreference, snapsho
 					<div className="flex items-center justify-between gap-2 p-1">
 						{!dismissOnly && <span aria-hidden className="pl-1.5 text-xs text-muted-foreground">↵ submits · ⇧↵ newline</span>}
 						{(unavailable || readOnly) && <Button type="button" variant="ghost" disabled={!ready || submitting} onClick={() => { if (latch.current || !current.current.ready) return; latch.current = true; void finishDictation().then(dismiss).catch(() => {}).finally(() => { latch.current = false; }); }}>Dismiss question</Button>}
-						{!dismissOnly && <Button type="submit" disabled={!canSubmit} className="ml-auto h-9 rounded-[6px] px-3.5 text-sm font-medium">Submit answer</Button>}
+						{!dismissOnly && <Button type="submit" disabled={!canSubmit} className="lh-press ml-auto h-9 rounded-[6px] px-3.5 text-sm font-medium">Submit answer</Button>}
 					</div>
 				</div>
 			</form>
