@@ -13,15 +13,19 @@ import { SvgXml } from "react-native-svg";
 import { fitMath, renderTex } from "../lib/math";
 import { colors, fonts } from "../theme";
 
-/** MathJax reports sizes in ex. Its ex is half an em; scaling by 1.06 matches
- * the x-height of Source Sans 3, as MathJax's own matchFontHeight would. */
-const EX_PER_FONT_SIZE = 0.5 * 1.06;
-/** iOS sets an inline view's bottom on the line's descender, not on the text
- * baseline, and clips anything moved below its line. So the formula is lifted
- * with bottom padding, never translated down: its baseline lands on the text
- * baseline unless it is deeper than the font's descent (fractions), in which
- * case it rides slightly high instead of being cut off. */
-const DESCENT_PER_FONT_SIZE = 0.26;
+/** MathJax reports sizes in ex. Its ex is half an em; scaling by 1.11 matches
+ * the x-height of Chivo, as MathJax's own matchFontHeight would. */
+const EX_PER_FONT_SIZE = 0.5 * 1.11;
+/** iOS sets an inline view's bottom on the bottom of its line, not on the text
+ * baseline, and clips anything moved below. So the formula is lifted with
+ * bottom padding, never translated down. How far the baseline is above that
+ * bottom grows with half the line height; measured with Chivo at 16 and 17pt.
+ * A formula deeper than that (a tall fraction) rides slightly high instead of
+ * being cut off. */
+const baselineOf = (fontSize: number, lineHeight: number) =>
+  lineHeight / 2 - 0.56 * fontSize;
+/** The body's line height, for text that does not say its own. */
+const LINE_PER_FONT_SIZE = 1.59;
 
 /** Width inline formulas must fit in: null until measured, Infinity inside a
  * table, where columns take the width of their formulas. */
@@ -61,10 +65,15 @@ function Source({ tex, display }: { tex: string; display: boolean }) {
   );
 }
 
-const liftOf = (svg: { verticalAlign: number }, fontSize: number, scale = 1) =>
+const liftOf = (
+  svg: { verticalAlign: number },
+  fontSize: number,
+  lineHeight = LINE_PER_FONT_SIZE * fontSize,
+  scale = 1,
+) =>
   Math.max(
     0,
-    DESCENT_PER_FONT_SIZE * fontSize +
+    baselineOf(fontSize, lineHeight) +
       svg.verticalAlign * fontSize * scale * EX_PER_FONT_SIZE,
   );
 
@@ -77,10 +86,15 @@ export function inlineMathWidth(tex: string, fontSize: number): number {
 
 /** Height of an inline formula's view at a font size, lift included, for
  * line-height decisions. */
-export function inlineMathHeight(tex: string, fontSize: number): number {
+export function inlineMathHeight(
+  tex: string,
+  fontSize: number,
+  lineHeight?: number,
+): number {
   const svg = renderTex(tex, false);
   return svg
-    ? svg.height * fontSize * EX_PER_FONT_SIZE + liftOf(svg, fontSize)
+    ? svg.height * fontSize * EX_PER_FONT_SIZE +
+        liftOf(svg, fontSize, lineHeight)
     : 0;
 }
 
@@ -89,16 +103,15 @@ export const InlineMath = memo(function InlineMath({
   fontSize,
   color = colors.text,
   standalone = false,
-  extraLift = 0,
+  lineHeight,
 }: {
   tex: string;
   fontSize: number;
   color?: string;
   /** Laid out as a block (a label that is only a formula), not inside text. */
   standalone?: boolean;
-  /** Raised line height: iOS centres the text in it but keeps the view at
-   * the bottom, so the view rises by half the extra. */
-  extraLift?: number;
+  /** Of the line it sits in. */
+  lineHeight?: number;
 }) {
   const column = useContext(MathWidth);
   const onPress = useContext(MathPress);
@@ -135,7 +148,7 @@ export const InlineMath = memo(function InlineMath({
           ? null
           : Platform.OS === "android"
             ? { transform: [{ translateY: -svg.verticalAlign * ex }] }
-            : { paddingBottom: liftOf(svg, fontSize, scale) + extraLift }),
+            : { paddingBottom: liftOf(svg, fontSize, lineHeight, scale) }),
       }}
     >
       {scroll ? (

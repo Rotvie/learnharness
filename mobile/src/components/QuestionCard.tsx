@@ -7,6 +7,7 @@ import { useDictation } from "../state/useDictation";
 import { useDraft } from "../state/useDraft";
 import { usePhotos } from "../state/usePhotos";
 import { colors, fonts, ui } from "../theme";
+import { Appear } from "./Appear";
 import { Button, IconButton } from "./Controls";
 import { MathPress } from "./Math";
 import { PhotoButtons, PhotoPaste, PhotoStrip } from "./Photos";
@@ -82,10 +83,10 @@ export function QuestionCard({
     <View testID="pending-question" style={styles.card}>
       <Text style={ui.subtitle}>
         {question.kind === "quiz"
-          ? "CHECK YOUR UNDERSTANDING"
+          ? "Check your understanding"
           : question.kind === "explain"
-            ? "IN YOUR OWN WORDS"
-            : "A QUESTION FOR YOU"}
+            ? "In your own words"
+            : "A question for you"}
       </Text>
       <Prose text={question.question} />
       {question.context && (
@@ -100,8 +101,8 @@ export function QuestionCard({
       {question.mode === "multi-select" && (
         <Text
           style={[
-            ui.mono,
-            { fontSize: 11, color: colors.muted, marginBottom: 12 },
+            ui.label,
+            { fontSize: 13, color: colors.muted, marginBottom: 12 },
           ]}
         >
           Choose all that apply
@@ -125,7 +126,9 @@ export function QuestionCard({
             return (
               <Pressable
                 key={option.value}
-                accessibilityRole="checkbox"
+                accessibilityRole={
+                  question.mode === "multi-select" ? "checkbox" : "radio"
+                }
                 accessibilityState={{ checked: selected, disabled: submitting }}
                 accessibilityLabel={option.label}
                 testID={`question-option-${index}`}
@@ -136,21 +139,21 @@ export function QuestionCard({
                 <View
                   style={[
                     styles.check,
-                    question.mode === "single-select" && { borderRadius: 10 },
-                    selected && { backgroundColor: colors.text },
+                    question.mode === "single-select" && { borderRadius: 11 },
+                    selected && styles.checked,
                   ]}
                 >
                   {selected && (
                     <Check
-                      size={12}
-                      color={colors.background}
+                      size={13}
+                      color={colors.onAccent}
                       strokeWidth={2.5}
                     />
                   )}
                 </View>
                 <View style={{ flex: 1 }}>
                   <MathPress.Provider value={submitting ? undefined : choose}>
-                    <CompactProse text={option.label} fontSize={18} />
+                    <CompactProse text={option.label} fontSize={17} />
                     {option.description && (
                       <CompactProse
                         text={option.description}
@@ -176,12 +179,7 @@ export function QuestionCard({
                 disabled={submitting}
                 style={[styles.option, otherSelected && styles.selected]}
               >
-                <View
-                  style={[
-                    styles.check,
-                    otherSelected && { backgroundColor: colors.text },
-                  ]}
-                />
+                <View style={[styles.check, otherSelected && styles.checked]} />
                 <Text style={ui.prose}>Something else</Text>
               </Pressable>
               {otherSelected && (
@@ -250,36 +248,38 @@ export function QuestionCard({
           ]}
         >
           <View
-            style={[styles.check, dontKnow && { backgroundColor: colors.text }]}
+            style={[
+              styles.check,
+              question.mode === "single-select" && { borderRadius: 11 },
+              dontKnow && styles.checked,
+            ]}
           />
           <Text style={[ui.prose, { fontSize: 17 }]}>I don’t know yet</Text>
         </Pressable>
       )}
       {!dontKnow && question.kind === "quiz" && values.length > 0 && (
-        <View style={{ marginTop: 22 }}>
-          <Text style={[ui.subtitle, { fontSize: 10, letterSpacing: 0.8 }]}>
-            HOW CONFIDENT ARE YOU?
-          </Text>
+        <Appear style={{ marginTop: 22 }}>
+          <Text style={ui.subtitle}>How confident are you?</Text>
           <View style={[ui.row, { gap: 5, marginTop: 10 }]}>
             {[0, 30, 50, 70, 90, 100].map((value) => (
               <Pressable
                 key={value}
-                accessibilityRole="button"
+                accessibilityRole="radio"
                 accessibilityLabel={`${value}% confident`}
-                accessibilityState={{ selected: confidence === value }}
+                accessibilityState={{ checked: confidence === value }}
                 onPress={() => setConfidence(value)}
                 style={[
                   styles.confidence,
-                  confidence === value && { backgroundColor: colors.text },
+                  confidence === value && styles.checked,
                 ]}
               >
                 <Text
                   style={[
-                    ui.mono,
+                    ui.label,
                     {
-                      fontSize: 11,
+                      fontVariant: ["tabular-nums"],
                       color:
-                        confidence === value ? colors.background : colors.muted,
+                        confidence === value ? colors.onAccent : colors.muted,
                     },
                   ]}
                 >
@@ -288,7 +288,7 @@ export function QuestionCard({
               </Pressable>
             ))}
           </View>
-        </View>
+        </Appear>
       )}
       <PhotoPaste photos={acceptsImages ? photos : undefined}>
         <TextInput
@@ -318,7 +318,7 @@ export function QuestionCard({
           <View style={[ui.row, { marginTop: 8 }]}>
             <PhotoButtons photos={photos} disabled={submitting} />
             <Text
-              style={[ui.mono, { flex: 1, fontSize: 11, color: colors.muted }]}
+              style={[ui.label, { flex: 1, fontSize: 13, color: colors.muted }]}
             >
               {question.mode === "text"
                 ? "Photo of your answer"
@@ -348,7 +348,7 @@ export function QuestionCard({
           marginTop: 6,
         }}
       >
-        <Text style={[ui.mono, { fontSize: 11, color: colors.muted }]}>
+        <Text style={[ui.label, { fontSize: 13, color: colors.muted }]}>
           Skip this question
         </Text>
       </Pressable>
@@ -357,12 +357,10 @@ export function QuestionCard({
 }
 const styles = StyleSheet.create({
   card: {
-    borderWidth: 1,
+    borderTopWidth: StyleSheet.hairlineWidth,
     borderColor: colors.border,
-    borderRadius: 16,
-    padding: 18,
+    paddingTop: 20,
     marginTop: 12,
-    backgroundColor: colors.surface,
   },
   option: {
     flexDirection: "row",
@@ -374,13 +372,14 @@ const styles = StyleSheet.create({
     padding: 13,
     minHeight: 52,
   },
-  selected: { borderColor: colors.text, backgroundColor: "#242424" },
+  selected: { borderColor: colors.accent, backgroundColor: colors.tint },
+  checked: { borderColor: colors.accent, backgroundColor: colors.accent },
   check: {
-    width: 18,
-    height: 18,
-    borderWidth: 1,
+    width: 22,
+    height: 22,
+    borderWidth: 1.5,
     borderColor: colors.muted,
-    borderRadius: 4,
+    borderRadius: 6,
     justifyContent: "center",
     alignItems: "center",
   },
@@ -388,11 +387,11 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.border,
     borderRadius: 10,
-    backgroundColor: colors.background,
+    backgroundColor: colors.surface,
   },
   confidence: {
     flex: 1,
-    minHeight: 40,
+    minHeight: 44,
     justifyContent: "center",
     alignItems: "center",
     borderWidth: 1,

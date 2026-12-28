@@ -7,8 +7,8 @@ import { CompactProse, Prose } from "./Prose";
 export function TranscriptMessage({ message }: { message: MobileMessage }) {
   return (
     <View style={message.role === "user" ? styles.user : styles.assistant}>
-      <Text style={[ui.subtitle, { fontSize: 10, marginBottom: 7 }]}>
-        {message.role === "user" ? "YOU" : "LEARNHARNESS"}
+      <Text style={[ui.subtitle, { fontSize: 13, marginBottom: 7 }]}>
+        {message.role === "user" ? "You" : "LearnHarness"}
       </Text>
       {message.parts.map((part, index) => (
         <Part key={index} part={part} />
@@ -29,8 +29,8 @@ export function AssistantPart({
   return (
     <View style={last ? styles.assistant : undefined}>
       {first && (
-        <Text style={[ui.subtitle, { fontSize: 10, marginBottom: 7 }]}>
-          LEARNHARNESS
+        <Text style={[ui.subtitle, { fontSize: 13, marginBottom: 7 }]}>
+          LearnHarness
         </Text>
       )}
       <Part part={part} />
@@ -45,8 +45,8 @@ function Part({ part }: { part: MessagePart }) {
     return (
       <Text
         style={[
-          ui.mono,
-          { fontSize: 12, color: colors.muted, marginVertical: 8 },
+          ui.label,
+          { fontSize: 13, color: colors.muted, marginVertical: 8 },
         ]}
       >
         {part.text}
@@ -55,7 +55,7 @@ function Part({ part }: { part: MessagePart }) {
   if (part.type === "artifact")
     return (
       <View style={styles.card}>
-        <Text style={ui.mono}>{part.title}</Text>
+        <Text style={ui.label}>{part.title}</Text>
         <Text
           style={[
             ui.prose,
@@ -69,14 +69,14 @@ function Part({ part }: { part: MessagePart }) {
   if (part.type === "problem")
     return (
       <View style={styles.card}>
-        <Text style={ui.subtitle}>PRACTICE</Text>
+        <Text style={ui.subtitle}>Practice</Text>
         <Prose text={part.statement} />
       </View>
     );
   if (part.type === "reveal")
     return (
       <View style={styles.card}>
-        <Text style={ui.subtitle}>MODEL SOLUTION</Text>
+        <Text style={ui.subtitle}>Model solution</Text>
         <Prose text={part.solution} />
         {part.feedback && <Prose text={part.feedback} />}
       </View>
@@ -117,7 +117,7 @@ const styles = StyleSheet.create({
     width: 12,
     textAlign: "center",
     fontFamily: fonts.mono,
-    fontSize: 11,
+    fontSize: 13,
     color: colors.faint,
   },
   mark: { width: 16, textAlign: "center", fontSize: 18, fontWeight: "700" },
@@ -183,7 +183,7 @@ function AnsweredCard({ part }: { part: Answered }) {
         </View>
       ) : null}
       {(!part.options || !picked) && part.answer ? (
-        <CompactProse text={part.answer} fontSize={17} color={colors.muted} />
+        <CompactProse text={part.answer} fontSize={16} color={colors.muted} />
       ) : null}
       <SentImages images={part.images} />
       {part.confidence !== undefined && (
@@ -194,12 +194,12 @@ function AnsweredCard({ part }: { part: Answered }) {
                 styles.fill,
                 {
                   width: `${Math.max(0, Math.min(100, part.confidence))}%`,
-                  backgroundColor: verdict?.color ?? colors.text,
+                  backgroundColor: verdict?.color ?? colors.accent,
                 },
               ]}
             />
           </View>
-          <Text style={[ui.mono, { color: colors.muted, fontSize: 12 }]}>
+          <Text style={[ui.label, { color: colors.muted, fontSize: 13 }]}>
             {part.confidence}%
           </Text>
         </View>
@@ -242,7 +242,7 @@ function AnsweredOption({
   const quiz = correct !== undefined;
   const tone = !quiz
     ? selected
-      ? { border: colors.text, background: colors.text + "14" }
+      ? { border: colors.accent, background: colors.tint }
       : null
     : // The desktop's border-*/60 + bg-*/10, and border-success/40 for the key.
       selected && correct
@@ -281,7 +281,7 @@ function AnsweredOption({
       <View style={{ flex: 1 }}>
         <CompactProse
           text={option.label}
-          fontSize={17}
+          fontSize={16}
           color={selected || correct ? colors.text : colors.muted}
         />
       </View>

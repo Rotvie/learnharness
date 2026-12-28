@@ -20,9 +20,9 @@ export function ConnectionBanner() {
         <View style={{ flex: 1 }}>
           <Text
             testID="demo-mode-banner"
-            style={[ui.mono, { fontSize: 10, color: colors.accent }]}
+            style={[ui.label, { fontSize: 13, color: colors.accent }]}
           >
-            DEMO · SCRIPTED EXAMPLES
+            Demo · scripted examples
           </Text>
           <Text
             style={[
@@ -52,7 +52,7 @@ export function ConnectionBanner() {
             justifyContent: "center",
           }}
         >
-          <Text style={[ui.mono, { fontSize: 11 }]}>Exit demo</Text>
+          <Text style={[ui.label, { fontSize: 13 }]}>Exit demo</Text>
         </Pressable>
       </View>
     );
@@ -81,7 +81,9 @@ export function ConnectionBanner() {
             backgroundColor: colors.accent,
           }}
         />
-        <Text style={[ui.mono, { flex: 1, fontSize: 11, color: colors.muted }]}>
+        <Text
+          style={[ui.label, { flex: 1, fontSize: 13, color: colors.muted }]}
+        >
           {status === "connecting"
             ? "Connecting to your computer…"
             : computer

@@ -13,6 +13,7 @@ import { ConnectionBanner } from "../../components/ConnectionBanner";
 import { VoiceBoardView } from "../../components/VoiceBoardView";
 import { useConnection } from "../../state/Connection";
 import { usePolling } from "../../state/usePolling";
+import { dayLabel } from "../../lib/session-state";
 import { clock, followUp, type VoiceSession } from "../../lib/voice";
 import { colors, ui } from "../../theme";
 
@@ -72,14 +73,14 @@ export default function VoiceRecapScreen() {
       <ScrollView contentContainerStyle={styles.content}>
         {data ? (
           <>
-            <Text accessibilityRole="header" style={[ui.title, styles.title]}>
+            <Text
+              accessibilityRole="header"
+              style={[ui.title, { marginBottom: 6 }]}
+            >
               {data.topic}
             </Text>
             <Text style={ui.subtitle}>
-              {new Date(data.startedAt).toLocaleDateString(undefined, {
-                month: "short",
-                day: "numeric",
-              })}
+              {dayLabel(new Date(data.startedAt))}
               {data.seconds ? ` · ${clock(data.seconds)}` : ""}
             </Text>
           </>
@@ -100,12 +101,12 @@ export default function VoiceRecapScreen() {
         {done && (
           <>
             <Points
-              title="YOU EXPLAINED"
+              title="You explained"
               items={data.understood}
               empty="Nothing explained in your own words yet."
             />
             <Points
-              title="STILL OPEN"
+              title="Still open"
               items={data.unclear}
               empty="Nothing left open from this conversation."
             />
@@ -124,7 +125,7 @@ export default function VoiceRecapScreen() {
             )}
             {data.boards.length > 0 && (
               <View style={styles.section}>
-                <Text style={ui.subtitle}>ON SCREEN</Text>
+                <Text style={ui.subtitle}>On screen</Text>
                 {data.boards.map((board, index) => (
                   <View key={index} style={[ui.panel, { marginTop: 12 }]}>
                     <VoiceBoardView board={board} background={colors.surface} />
@@ -141,7 +142,7 @@ export default function VoiceRecapScreen() {
                   data.turns.map((turn, index) => (
                     <View key={index} style={{ marginTop: 20 }}>
                       <Text style={ui.subtitle}>
-                        {turn.role === "tutor" ? "TUTOR" : "YOU"}
+                        {turn.role === "tutor" ? "Tutor" : "You"}
                       </Text>
                       <Text
                         selectable
@@ -187,8 +188,7 @@ function Points({
   );
 }
 const styles = StyleSheet.create({
-  content: { paddingHorizontal: 24, paddingTop: 26, paddingBottom: 50 },
-  title: { fontSize: 32, lineHeight: 38, marginBottom: 10 },
+  content: { paddingHorizontal: 20, paddingTop: 26, paddingBottom: 50 },
   section: { marginTop: 34 },
   point: { flexDirection: "row", gap: 10, marginTop: 8 },
 });

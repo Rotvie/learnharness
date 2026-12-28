@@ -97,10 +97,8 @@ export default function SettingsScreen() {
       <SafeAreaView style={ui.screen} edges={["top", "left", "right"]}>
         <Header title="Settings" />
         <ScrollView contentContainerStyle={styles.content}>
-          <Text style={ui.subtitle}>DEMO MODE</Text>
-          <Text style={[ui.title, { marginTop: 16 }]}>
-            A little room to explore.
-          </Text>
+          <Text style={ui.subtitle}>Demo mode</Text>
+          <Text style={[ui.title, { marginTop: 16 }]}>Example sessions</Text>
           <Text style={[ui.prose, styles.intro]}>
             These are scripted example conversations stored only in this app’s
             memory. Quiz feedback and worked solutions are prepared; no AI model
@@ -143,6 +141,27 @@ export default function SettingsScreen() {
         </ScrollView>
       </SafeAreaView>
     );
+  // First for a newcomer; once a computer is paired, after what is in use.
+  const examples = (
+    <View style={{ marginBottom: 34, gap: 12 }}>
+      <Text style={ui.subtitle}>Take a look around</Text>
+      <Text style={[ui.prose, { color: colors.muted, fontSize: 17 }]}>
+        Try five scripted conversations, quizzes and worked examples. No
+        computer or account needed.
+      </Text>
+      <Button
+        testID="enter-demo-button"
+        secondary
+        disabled={working}
+        onPress={() => {
+          enterDemo();
+          router.replace("/");
+        }}
+      >
+        Explore example sessions
+      </Button>
+    </View>
+  );
   return (
     <SafeAreaView style={ui.screen} edges={["top", "left", "right"]}>
       <Header title="Settings" />
@@ -151,24 +170,7 @@ export default function SettingsScreen() {
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={styles.content}
       >
-        <View style={{ marginBottom: 34, gap: 12 }}>
-          <Text style={ui.subtitle}>TAKE A LOOK AROUND</Text>
-          <Text style={[ui.prose, { color: colors.muted, fontSize: 17 }]}>
-            Try five scripted conversations, quizzes and worked examples. No
-            computer or account needed.
-          </Text>
-          <Button
-            testID="enter-demo-button"
-            secondary
-            disabled={working}
-            onPress={() => {
-              enterDemo();
-              router.replace("/");
-            }}
-          >
-            Explore example sessions
-          </Button>
-        </View>
+        {!computer && examples}
         <Text accessibilityRole="header" style={ui.title}>
           Your computer
         </Text>
@@ -186,7 +188,7 @@ export default function SettingsScreen() {
                 </Text>
                 <Text
                   selectable
-                  style={[ui.mono, { color: colors.muted, fontSize: 11 }]}
+                  style={[ui.label, { color: colors.muted, fontSize: 13 }]}
                 >
                   {new URL(computer.endpoint).host}
                 </Text>
@@ -198,13 +200,13 @@ export default function SettingsScreen() {
                   styles.dot,
                   {
                     backgroundColor:
-                      status === "connected" ? colors.success : colors.accent,
+                      status === "connected" ? colors.success : colors.muted,
                   },
                 ]}
               />
               <Text
                 testID="connection-status"
-                style={[ui.mono, { fontSize: 12 }]}
+                style={[ui.label, { fontSize: 13 }]}
               >
                 {status === "connected"
                   ? "Connected · encrypted"
@@ -249,7 +251,7 @@ export default function SettingsScreen() {
           </View>
         )}
         <Text style={ui.subtitle}>
-          {computer ? "PAIR ANOTHER COMPUTER" : "CONNECT A COMPUTER"}
+          {computer ? "Pair another computer" : "Connect a computer"}
         </Text>
         <View style={{ marginTop: 18, marginBottom: 24, gap: 17 }}>
           <Instruction
@@ -275,7 +277,7 @@ export default function SettingsScreen() {
           Scan pairing code
         </Button>
         <Text style={[ui.subtitle, { marginTop: 28, marginBottom: 12 }]}>
-          OR PASTE A PAIRING LINK
+          Or paste a pairing link
         </Text>
         <TextInput
           testID="pairing-link-input"
@@ -286,7 +288,7 @@ export default function SettingsScreen() {
           autoCorrect={false}
           placeholder="learnharness://pair?code=…"
           placeholderTextColor={colors.faint}
-          style={[ui.input, { fontSize: 12 }]}
+          style={[ui.input, { fontSize: 13 }]}
           returnKeyType="go"
           onSubmitEditing={() => preview(link)}
         />
@@ -301,13 +303,13 @@ export default function SettingsScreen() {
         </Button>
         {candidate && (
           <View style={[ui.panel, { marginTop: 22, gap: 14 }]}>
-            <Text style={ui.subtitle}>CONNECT TO</Text>
-            <Text style={[ui.title, { fontSize: 27, lineHeight: 32 }]}>
+            <Text style={ui.subtitle}>Connect to</Text>
+            <Text style={[ui.title, { fontSize: 22, lineHeight: 28 }]}>
               {candidate.name}
             </Text>
             <Text
               selectable
-              style={[ui.mono, { color: colors.muted, fontSize: 12 }]}
+              style={[ui.label, { color: colors.muted, fontSize: 13 }]}
             >
               {new URL(candidate.endpoint).host}
             </Text>
@@ -335,12 +337,13 @@ export default function SettingsScreen() {
             <Notice error>{localError || error}</Notice>
           </View>
         )}
+        {!!computer && <View style={{ marginTop: 34 }}>{examples}</View>}
         <View style={styles.footer}>
           <Check size={15} color={colors.muted} />
           <Text
             style={[
-              ui.mono,
-              { flex: 1, color: colors.muted, fontSize: 10, lineHeight: 17 },
+              ui.label,
+              { flex: 1, color: colors.muted, fontSize: 13, lineHeight: 17 },
             ]}
           >
             No LearnHarness account needed. Your provider keys stay on your
@@ -360,7 +363,7 @@ export default function SettingsScreen() {
               { justifyContent: "space-between", paddingHorizontal: 20 },
             ]}
           >
-            <Text style={ui.mono}>Scan pairing code</Text>
+            <Text style={ui.label}>Scan pairing code</Text>
             <IconButton
               icon={X}
               label="Close scanner"
@@ -420,7 +423,7 @@ function Instruction({
   return (
     <View style={[ui.row, { alignItems: "flex-start", gap: 14 }]}>
       <View style={styles.number}>
-        <Text style={[ui.mono, { fontSize: 11 }]}>{number}</Text>
+        <Text style={[ui.label, { fontSize: 13 }]}>{number}</Text>
       </View>
       <View style={{ flex: 1 }}>
         <Text style={[ui.prose, { fontSize: 17 }]}>{title}</Text>
@@ -437,7 +440,7 @@ function Instruction({
   );
 }
 const styles = StyleSheet.create({
-  content: { paddingHorizontal: 24, paddingTop: 32, paddingBottom: 55 },
+  content: { paddingHorizontal: 20, paddingTop: 28, paddingBottom: 55 },
   intro: { color: colors.muted, marginTop: 12, marginBottom: 30 },
   number: {
     width: 27,

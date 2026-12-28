@@ -5,7 +5,6 @@ import {
   KeyboardAvoidingView,
   Platform,
   Text,
-  useWindowDimensions,
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -22,13 +21,14 @@ import { usePolling } from "../../state/usePolling";
 import { useActivity } from "../../state/useActivity";
 import { useDraft } from "../../state/useDraft";
 import { usePhotos } from "../../state/usePhotos";
+import { useReadingPadding } from "../../state/useSplit";
 import type {
   MessagePart,
   MobileMessage,
   SessionAction,
   SessionSnapshot,
 } from "../../lib/contracts";
-import { colors, MAX_COLUMN, ui } from "../../theme";
+import { colors, ui } from "../../theme";
 import { RpcError } from "../../lib/transport";
 
 type Row =
@@ -61,12 +61,6 @@ function rowsOf(messages: MobileMessage[]): Row[] {
     );
   }
   return rows.reverse();
-}
-
-/** Readable measure on iPad: about 760pt of text, centred. */
-export function useReadingPadding(): number {
-  const { width } = useWindowDimensions();
-  return Math.max(22, (Math.min(width, MAX_COLUMN) - 760) / 2);
 }
 
 export default function SessionScreen() {
@@ -182,17 +176,12 @@ export default function SessionScreen() {
               <View>
                 <Text style={[ui.subtitle, { marginBottom: 18 }]}>
                   {data.kind === "practice"
-                    ? "PRACTICE SESSION"
-                    : "TEACHING SESSION"}
+                    ? "Practice session"
+                    : "Teaching session"}
                 </Text>
                 {data.messages.length === 0 && !data.busy && (
                   <View style={{ paddingVertical: 65 }}>
-                    <Text style={[ui.title, { fontSize: 34, lineHeight: 39 }]}>
-                      {"Make room for\nsomething new."}
-                    </Text>
-                    <Text
-                      style={[ui.prose, { marginTop: 15, color: colors.muted }]}
-                    >
+                    <Text style={[ui.prose, ui.muted]}>
                       Ask a question to begin this session.
                     </Text>
                   </View>
@@ -239,7 +228,7 @@ export default function SessionScreen() {
                 )}
                 {data.pendingProblem && !busy && (
                   <View style={[ui.panel, { marginTop: 10 }]}>
-                    <Text style={ui.subtitle}>WORK THROUGH IT</Text>
+                    <Text style={ui.subtitle}>Work through it</Text>
                     <Prose text={data.pendingProblem.statement} />
                     <Text
                       style={[ui.prose, { color: colors.muted, fontSize: 16 }]}
@@ -278,7 +267,7 @@ export default function SessionScreen() {
                   >
                     <ActivityIndicator size="small" color={colors.muted} />
                     <Text
-                      style={[ui.mono, { color: colors.muted, fontSize: 12 }]}
+                      style={[ui.label, { color: colors.muted, fontSize: 13 }]}
                     >
                       Working on your computer…
                     </Text>
@@ -325,7 +314,7 @@ export default function SessionScreen() {
             ) : undefined
           }
         />
-        <View style={{ paddingHorizontal: Math.max(0, padding - 22) }}>
+        <View style={{ paddingHorizontal: Math.max(0, padding - 20) }}>
           {(actionError || error) && (
             <Notice error>{actionError || error}</Notice>
           )}
@@ -348,7 +337,7 @@ export default function SessionScreen() {
                   ? "Your reasoning or answer…"
                   : "Type, or say it aloud…"
               }
-              label={data?.pendingProblem ? "YOUR THINKING" : undefined}
+              label={data?.pendingProblem ? "Your thinking" : undefined}
             />
           ) : busy ? (
             <View style={{ padding: 18 }}>

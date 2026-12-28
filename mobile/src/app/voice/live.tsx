@@ -344,11 +344,11 @@ function LiveCall() {
   return (
     <SafeAreaView style={ui.screen} edges={["top", "bottom", "left", "right"]}>
       <View style={styles.header}>
-        <Text numberOfLines={1} style={[ui.mono, { flex: 1 }]}>
+        <Text numberOfLines={1} style={[ui.label, { flex: 1 }]}>
           {title}
         </Text>
         <Text
-          style={[ui.mono, { color: nearEnd ? colors.accent : colors.muted }]}
+          style={[ui.label, { color: nearEnd ? colors.accent : colors.muted }]}
         >
           {clock(seconds)}
           {nearEnd ? ` / ${clock(CALL_LIMIT)}` : ""}
@@ -374,7 +374,7 @@ function LiveCall() {
           renderItem={({ item }) => (
             <View style={{ marginTop: 20 }}>
               <Text style={ui.subtitle}>
-                {item.role === "tutor" ? "TUTOR" : "YOU"}
+                {item.role === "tutor" ? "Tutor" : "You"}
               </Text>
               <Text
                 style={[
@@ -438,7 +438,7 @@ function LiveCall() {
                   disabled={shown <= 0}
                   onPress={() => setBoard(shown - 1)}
                 />
-                <Text style={[ui.mono, { fontSize: 11, color: colors.muted }]}>
+                <Text style={[ui.label, { fontSize: 13, color: colors.muted }]}>
                   {shown + 1} / {call.boards.length}
                 </Text>
                 <IconButton
@@ -525,17 +525,17 @@ function Control({
           alignItems: "center",
           justifyContent: "center",
           borderWidth: 1,
-          borderColor: selected ? colors.text : colors.border,
-          backgroundColor: selected ? colors.text : colors.surface,
+          borderColor: selected ? colors.accent : colors.border,
+          backgroundColor: selected ? colors.accent : colors.surface,
         }}
       >
         <Icon
           size={large ? 28 : 22}
           strokeWidth={1.6}
-          color={selected ? colors.background : colors.text}
+          color={selected ? colors.onAccent : colors.text}
         />
       </View>
-      <Text style={[ui.mono, { fontSize: 11, color: colors.muted }]}>
+      <Text style={[ui.label, { fontSize: 13, color: colors.muted }]}>
         {label}
       </Text>
     </Pressable>
