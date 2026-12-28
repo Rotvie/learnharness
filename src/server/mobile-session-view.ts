@@ -169,6 +169,9 @@ function mobilePart(part: LhViewPart): MobilePart[] {
 	return [];
 }
 
+/** The phone knows two kinds. Sessions of a plugin's own kind show as teaching there. */
+export const mobileKind = (kind: ChatRecord["kind"]): MobileSession["kind"] => kind === "practice" ? "practice" : "teach";
+
 export function projectMobileSession(record: ChatRecord, busy = false, error?: string): MobileSession {
 	const question = mobileQuestionData(record.messages);
 	const active = activeProblemOf(record.messages);
@@ -178,7 +181,7 @@ export function projectMobileSession(record: ChatRecord, busy = false, error?: s
 		? "This item uses a desktop plugin. Continue it in LearnHarness on your computer."
 		: null;
 	return {
-		id: record.id, title: record.title, kind: record.kind ?? "teach",
+		id: record.id, title: record.title, kind: mobileKind(record.kind),
 		messages: projectView(record.messages).map(message => {
 			// Artifact deliveries carry machine-facing steer text alongside the payload.
 			// Expose a desktop fallback, never that text, generated code or file paths.

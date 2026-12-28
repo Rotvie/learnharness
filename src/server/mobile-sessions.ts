@@ -6,11 +6,11 @@ import { abortTurn, turnFailure } from "./turn-runs.ts";
 import { handleChatInput } from "./chat-handler.ts";
 import { reconcilePluginQuestionCompatibility } from "./plugin-questions.ts";
 import { findMobileImage } from "./mobile-images.ts";
-import { projectMobileSession } from "./mobile-session-view.ts";
+import { mobileKind, projectMobileSession } from "./mobile-session-view.ts";
 import { MobileInputError, prepareMobileAction } from "./mobile-session-input.ts";
 
 export function listMobileSessions(): Response {
-	return Response.json({ chats: listChats().map(({ id, title, kind, createdAt, updatedAt, pendingQuestion, pendingProblem }) => ({ id, title, kind, createdAt, updatedAt, pendingQuestion, pendingProblem, busy: isTurnRunning(id) })) });
+	return Response.json({ chats: listChats().map(({ id, title, kind, createdAt, updatedAt, pendingQuestion, pendingProblem }) => ({ id, title, kind: mobileKind(kind), createdAt, updatedAt, pendingQuestion, pendingProblem, busy: isTurnRunning(id) })) });
 }
 export async function createMobileSession(req: Request): Promise<Response> {
 	const body = await req.json().catch(() => null) as { title?: unknown; kind?: unknown } | null;

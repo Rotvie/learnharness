@@ -28,6 +28,12 @@ const practice = () => record([
 ], "practice");
 
 describe("mobile session projection and input authority", () => {
+	it("shows a plugin's own session kind as teaching", () => {
+		const record = { id: "c", title: "t", createdAt: "", updatedAt: "", messages: [] };
+		assert.equal(projectMobileSession({ ...record, kind: "plugin:lab" }).kind, "teach");
+		assert.equal(projectMobileSession({ ...record, kind: "practice" }).kind, "practice");
+	});
+
 	it("shows completed demo and visual fallbacks without code, private paths or machine-facing steer text", () => {
 		const markers: LhMessage[] = (["demo", "visual"] as const).map(kind => ({
 			id: kind, role: "custom", customType: "subagent-steer", display: true,
