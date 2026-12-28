@@ -4,15 +4,16 @@ import type { ReactNode, Ref } from "react";
 import { DumbbellIcon } from "lucide-react";
 
 /** Home and the draft share one wrapping action row. Picker controls lead;
- * setup is centered only when it is the sole action. */
-export function ComposerActions({ picker, setup }: { picker?: ReactNode; setup?: ReactNode }) {
-	if (!picker && !setup) return null;
+ * without them the row is centered. Home alone passes `resume`. */
+export function ComposerActions({ picker, resume, setup }: { picker?: ReactNode; resume?: ReactNode; setup?: ReactNode }) {
+	if (!picker && !resume && !setup) return null;
 	return (
 		<div
 			data-testid="composer-actions"
 			className={`pointer-events-auto mb-2 flex flex-wrap items-center gap-2 ${picker ? "justify-start" : "justify-center"}`}
 		>
 			{picker}
+			{resume}
 			{setup}
 		</div>
 	);

@@ -126,6 +126,15 @@ describe("importing a theme file makes it a selectable card; a bad file leaves n
 		assert.equal(readThemeBoot().theme.id, "my-ayu");
 	});
 
+	it("an imported look survives the disk: the catalog and the next start still have it", async () => {
+		await post({ ...ayu, look: "lab" });
+		await put("appearance", { theme: "my-ayu" });
+		assert.equal((await list()).find((theme) => theme.id === "my-ayu")?.look, "lab");
+		const { theme, vars } = readThemeBoot();
+		assert.equal(theme.look, "lab");
+		assert.equal(vars["--primary"], ayu.colors.accent);
+	});
+
 	it("storage failure cannot return import success, and invalid store ids fail loudly", async t => {
 		for (const id of ["default", "../escape", "a-", "a".repeat(65)]) {
 			assert.throws(() => themeStore.writeTheme(id, mocha), /Invalid custom theme id/);

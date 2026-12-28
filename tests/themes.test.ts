@@ -9,6 +9,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import { describe, it } from "node:test";
 import {
+	activeThemeVars,
 	BUILTIN_THEMES,
 	DEFAULT_THEME,
 	effectiveColors,
@@ -69,7 +70,7 @@ describe("presets", () => {
 		}
 		assert.deepEqual([...ids], [
 			"default", "catppuccin-latte", "catppuccin-frappe", "catppuccin-macchiato", "catppuccin-mocha",
-			"rose-pine", "rose-pine-dawn", "gruvbox-dark", "ivory", "pastel", "nvchad-onedark",
+			"rose-pine", "rose-pine-dawn", "gruvbox-dark", "ivory", "pastel", "nvchad-onedark", "lab-light", "lab-dark",
 		]);
 	});
 
@@ -90,6 +91,48 @@ function cssBlock(css: string, selector: string): Map<string, string> {
 	for (const m of body.matchAll(/(--[\w-]+):\s*([^;]+);/g)) out.set(m[1]!, m[2]!.trim());
 	return out;
 }
+
+describe("the lab look", () => {
+	const lab = BUILTIN_THEMES.filter((t) => t.look === "lab");
+	it("only the Lab presets carry it; every other theme emits exactly its colors", () => {
+		assert.deepEqual(lab.map((t) => t.id), ["lab-light", "lab-dark"]);
+		for (const t of BUILTIN_THEMES.filter((t) => !t.look)) {
+			assert.deepEqual(activeThemeVars(t, undefined), themeVars(t.colors, t.mode), t.id);
+		}
+	});
+
+	it("puts the effective accent on primary actions and tints selection with it", () => {
+		const [light, dark] = lab;
+		assert.equal(activeThemeVars(light!, undefined)["--primary"], "#1257ad");
+		assert.equal(activeThemeVars(light!, undefined)["--accent"], "#ecf2f8");
+		assert.equal(activeThemeVars(dark!, undefined)["--primary"], "#7fb0f5");
+		assert.equal(activeThemeVars(light!, { colors: { accent: "#0a0" } })["--primary"], "#0a0", "an override wins");
+		assert.equal(activeThemeVars(light!, undefined)["--lh-label-case"], "none");
+	});
+
+	it("body, muted, accent and status inks reach 4.5:1 on the page and on cards", () => {
+		const lum = (hex: string) => {
+			const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
+				.map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+			return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+		};
+		for (const t of lab) for (const ink of ["text", "textMuted", "accent", "error", "success", "warning"] as const) {
+			for (const page of ["background", "surface"] as const) {
+				const [a, b] = [lum(t.colors[ink]), lum(t.colors[page])];
+				const ratio = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+				assert.ok(ratio >= 4.5, `${t.id} ${ink} on ${page}: ${ratio.toFixed(2)}`);
+			}
+		}
+	});
+
+	it("survives export and import; an unknown look is refused", () => {
+		const file = exportThemeFile(lab[0]!, undefined);
+		assert.equal(sanitizeThemeFile(file)?.look, "lab");
+		assert.equal("look" in exportThemeFile(DEFAULT_THEME, undefined), false);
+		const parsed = parseThemeFile({ ...file, look: "neon" });
+		assert.match(!parsed.ok ? parsed.error : "", /look/);
+	});
+});
 
 describe("themeVars — the adapter", () => {
 	it("Default reproduces app/globals.css's literals exactly", () => {

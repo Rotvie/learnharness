@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { createDockMorph, naturalDockHeight } from "../components/dock-morph.ts";
+import { createDockMorph, createDockWidthMorph, naturalDockHeight } from "../components/dock-morph.ts";
 
 // Deterministic CSS/WAAPI geometry seam; browser frame verification is separate.
 function fixture() {
@@ -275,4 +275,58 @@ describe("natural shell measurement", () => {
 		f.morph.retarget("question:true");
 		assert.deepEqual(animation.frames, [{ height: "90px" }, { height: "300px" }]);
 	});
+});
+
+describe("reduced motion", () => {
+	/** Run with window.matchMedia answering `state.reduced`. */
+	function withMotion(run: (state: { reduced: boolean }) => void) {
+		const previous = Object.getOwnPropertyDescriptor(globalThis, "window");
+		const state = { reduced: false };
+		Object.defineProperty(globalThis, "window", { configurable: true, value: { matchMedia: () => ({ matches: state.reduced }) } });
+		try { run(state); } finally {
+			if (previous) Object.defineProperty(globalThis, "window", previous);
+			else delete (globalThis as Record<string, unknown>).window;
+		}
+	}
+
+	it("height: no animation, natural geometry still reported, later measurement kept", () => withMotion((state) => {
+		state.reduced = true;
+		const f = fixture();
+		f.layout("question:false", false);
+		f.natural = 211.78;
+		f.layout("question:true", true);
+		assert.equal(f.animations.length, 0);
+		assert.equal(f.reserves, 2);
+		state.reduced = false;
+		f.natural = 44;
+		f.layout("question:false", false);
+		assert.deepEqual(f.animations.at(-1)!.frames, [{ height: "211.78px" }, { height: "44px" }]);
+	}));
+
+	it("height: turning it on cancels the running morph at the next pass", () => withMotion((state) => {
+		const f = fixture();
+		const animation = f.start();
+		state.reduced = true;
+		f.layout("question:true", true);
+		assert.equal(animation.cancelled, true);
+		assert.equal(f.animations.length, 1);
+	}));
+
+	it("width: lands at once and reports settled geometry", () => withMotion((state) => {
+		const previous = Object.getOwnPropertyDescriptor(globalThis, "requestAnimationFrame");
+		Object.defineProperty(globalThis, "requestAnimationFrame", { configurable: true, value: (cb: () => void) => { cb(); return 0; } });
+		try {
+			state.reduced = true;
+			let animated = 0;
+			let finished = 0;
+			const el = { animate() { animated++; } } as unknown as HTMLElement;
+			const morph = createDockWidthMorph();
+			morph.layout(el, 700, () => { finished++; });
+			morph.layout(el, 900, () => { finished++; });
+			assert.deepEqual([animated, finished, morph.animating()], [0, 1, false]);
+		} finally {
+			if (previous) Object.defineProperty(globalThis, "requestAnimationFrame", previous);
+			else delete (globalThis as Record<string, unknown>).requestAnimationFrame;
+		}
+	}));
 });

@@ -266,7 +266,7 @@ export function Composer({
 						aria-label={busy && !canSend ? "Stop" : sendLabel}
 						disabled={starting || (!busy && !canSend)}
 						className={cn(
-							"flex size-10 shrink-0 items-center justify-center rounded-[10px] transition-colors",
+							"lh-press flex size-10 shrink-0 items-center justify-center rounded-[10px]",
 							busy && !canSend
 								? "bg-secondary text-foreground hover:bg-accent"
 								: "bg-primary text-primary-foreground hover:opacity-90 disabled:opacity-40",

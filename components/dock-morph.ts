@@ -4,6 +4,10 @@ const DURATION = 120;
 const EASING = "cubic-bezier(0.2, 0.8, 0.2, 1)";
 const EPSILON = 1;
 
+/** Read per layout pass, so a changed system setting applies at once. */
+export const prefersReducedMotion = () =>
+	typeof window !== "undefined" && !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+
 /** An important inline height overrides WAAPI without cancelling it. Measuring
  * the actual shell preserves CSS max-height clamps, borders and all children.
  * Restore even when layout throws; no measurement style survives this call. */
@@ -34,6 +38,8 @@ export function createDockMorph() {
 		/** Offer natural block geometry before starting a transition. Initial
 		 * appearance is instant; same-key typing never animates. */
 		layout(shell: HTMLElement, key: string, opening: boolean, onNaturalLayout: () => void) {
+			const reduced = prefersReducedMotion();
+			if (reduced) cancel();
 			if (previous?.shell === shell && previous.key === key) {
 				if (owned && live(owned.animation)) return;
 				previous.height = shell.getBoundingClientRect().height;
@@ -43,7 +49,7 @@ export function createDockMorph() {
 			cancel();
 			const height = shell.getBoundingClientRect().height;
 			onNaturalLayout();
-			if (previous?.shell === shell && Math.abs(previous.height - height) > EPSILON) {
+			if (!reduced && previous?.shell === shell && Math.abs(previous.height - height) > EPSILON) {
 				const animation = shell.animate([
 					{ height: `${previous.height}px` }, { height: `${height}px` },
 				], { duration: DURATION, easing: EASING });
@@ -106,9 +112,11 @@ export function createDockWidthMorph() {
 			if (!frame && typeof requestAnimationFrame === "function") {
 				frame = requestAnimationFrame(() => { frame = 0; painted = pending; });
 			}
-			if (!changed) return;
+			const reduced = prefersReducedMotion();
+			if (!changed && !(reduced && running)) return;
 			running?.cancel();
 			running = null;
+			if (reduced) { if (Number.isFinite(from) && Math.abs(from - width) > EPSILON) onFinish(); return; }
 			if (!Number.isFinite(from) || Math.abs(from - width) <= EPSILON) return;
 			const animation = el.animate([{ maxWidth: `${from}px` }, { maxWidth: `${width}px` }], { duration: DURATION, easing: EASING });
 			running = animation;
