@@ -66,12 +66,8 @@ export function Composer({
               active={dictation.listening}
               onPress={() => void dictation.toggle()}
             />
-            {photos ? (
+            {photos && (
               <PhotoButtons photos={photos} disabled={disabled || busy} />
-            ) : (
-              <Text style={[ui.mono, { color: colors.muted, fontSize: 10 }]}>
-                {dictation.listening ? "Listening…" : "Your words, your pace."}
-              </Text>
             )}
           </View>
           <IconButton
@@ -96,8 +92,8 @@ export function Composer({
 }
 const styles = StyleSheet.create({
   wrap: {
-    paddingHorizontal: 18,
-    paddingTop: 12,
+    paddingHorizontal: 20,
+    paddingTop: 10,
     paddingBottom: 10,
     backgroundColor: colors.background,
   },
@@ -109,14 +105,14 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surface,
   },
   input: {
-    minHeight: 58,
+    minHeight: 44,
     maxHeight: 150,
     paddingHorizontal: 8,
     paddingTop: 8,
     paddingBottom: 12,
     color: colors.text,
     fontFamily: fonts.prose,
-    fontSize: 19,
-    lineHeight: 25,
+    fontSize: 17,
+    lineHeight: 24,
   },
 });

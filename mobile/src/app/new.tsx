@@ -17,7 +17,7 @@ import { ConnectionBanner } from "../components/ConnectionBanner";
 import { useConnection } from "../state/Connection";
 import { useDraft } from "../state/useDraft";
 import type { ChatKind } from "../lib/contracts";
-import { colors, ui } from "../theme";
+import { colors, fonts, ui } from "../theme";
 
 export default function NewSessionScreen() {
   const [kind, setKind] = useState<ChatKind>("teach");
@@ -67,7 +67,7 @@ export default function NewSessionScreen() {
         <Header title="Example sessions" />
         <ConnectionBanner />
         <View style={styles.content}>
-          <Text style={ui.title}>A few possibilities.</Text>
+          <Text style={ui.title}>Example sessions</Text>
           <Text style={[ui.prose, { color: colors.muted, marginVertical: 22 }]}>
             These five prepared conversations let you try the real mobile
             interface. Choose a lesson, quiz, practice problem or free-recall
@@ -95,21 +95,11 @@ export default function NewSessionScreen() {
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={styles.content}
         >
-          <Text style={ui.subtitle}>FOLLOW YOUR CURIOSITY</Text>
           <Text
             accessibilityRole="header"
-            style={[ui.title, { fontSize: 38, lineHeight: 43, marginTop: 16 }]}
+            style={[ui.title, { marginBottom: 24 }]}
           >
-            {"What would you\nlike to learn?"}
-          </Text>
-          <Text
-            style={[
-              ui.prose,
-              { color: colors.muted, marginTop: 16, marginBottom: 30 },
-            ]}
-          >
-            Bring a question, an idea, or something you want to understand a
-            little better.
+            What would you like to learn?
           </Text>
           {(
             [
@@ -136,31 +126,25 @@ export default function NewSessionScreen() {
               onPress={() => setKind(value)}
               style={[
                 styles.choice,
-                kind === value && { borderColor: colors.text },
+                kind === value && {
+                  borderColor: colors.accent,
+                  backgroundColor: colors.tint,
+                },
               ]}
             >
               <Icon
                 size={23}
                 strokeWidth={1.4}
-                color={kind === value ? colors.text : colors.muted}
+                color={kind === value ? colors.accent : colors.muted}
               />
               <View style={{ flex: 1, gap: 3 }}>
-                <Text style={[ui.mono, { fontSize: 14 }]}>{title}</Text>
                 <Text
-                  style={[
-                    ui.prose,
-                    { fontSize: 16, lineHeight: 21, color: colors.muted },
-                  ]}
+                  style={[ui.label, { fontFamily: fonts.bold, fontSize: 17 }]}
                 >
-                  {detail}
+                  {title}
                 </Text>
+                <Text style={[ui.label, ui.muted]}>{detail}</Text>
               </View>
-              <View
-                style={[
-                  styles.radio,
-                  kind === value && { backgroundColor: colors.text },
-                ]}
-              />
             </Pressable>
           ))}
         </ScrollView>
@@ -198,7 +182,7 @@ const styles = StyleSheet.create({
   content: {
     flexGrow: 1,
     justifyContent: "center",
-    padding: 26,
+    padding: 20,
     paddingTop: 34,
     paddingBottom: 28,
   },
@@ -209,15 +193,8 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.border,
     backgroundColor: colors.surface,
-    borderRadius: 13,
-    padding: 18,
+    borderRadius: 12,
+    padding: 16,
     marginBottom: 12,
-  },
-  radio: {
-    width: 13,
-    height: 13,
-    borderWidth: 1,
-    borderColor: colors.muted,
-    borderRadius: 7,
   },
 });

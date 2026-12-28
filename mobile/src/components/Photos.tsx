@@ -104,7 +104,7 @@ export function PhotoStrip({
         {photos.loading && <ActivityIndicator color={colors.muted} />}
       </View>
       {photos.notice && (
-        <Text style={[ui.mono, { fontSize: 12, color: colors.error }]}>
+        <Text style={[ui.label, { fontSize: 13, color: colors.error }]}>
           {photos.notice}
         </Text>
       )}
@@ -163,7 +163,7 @@ function SentImage({ imageKey }: { imageKey: string }) {
     return (
       <View style={[styles.sent, styles.placeholder]}>
         {failed ? (
-          <Text style={[ui.mono, { fontSize: 12, color: colors.muted }]}>
+          <Text style={[ui.label, { fontSize: 13, color: colors.muted }]}>
             Image · view on your computer
           </Text>
         ) : (

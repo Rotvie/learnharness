@@ -25,7 +25,7 @@ const markdownit = MarkdownIt({
   typographer: false,
 }).use(mathPlugin);
 
-const PROSE_SIZE = 19;
+const PROSE_SIZE = 17;
 
 // GitHub alerts (`> [!IMPORTANT]`), which the desktop renders as callouts:
 // show the kind as a bold label inside the quote instead of the raw marker.
@@ -46,28 +46,29 @@ const style = {
   // Line height sits on the paragraph, not the body: the body's text style is
   // copied onto every text span, where it would override the taller line a
   // paragraph with a big inline formula needs.
-  textgroup: { lineHeight: 28 },
+  textgroup: { lineHeight: 27 },
   heading1: {
     fontFamily: fonts.title,
-    fontSize: 31,
-    lineHeight: 36,
+    fontSize: 25,
+    lineHeight: 31,
     marginTop: 18,
     marginBottom: 8,
   },
   heading2: {
     fontFamily: fonts.title,
-    fontSize: 27,
-    lineHeight: 32,
+    fontSize: 22,
+    lineHeight: 28,
     marginTop: 16,
     marginBottom: 6,
   },
   heading3: {
     fontFamily: fonts.title,
-    fontSize: 23,
-    lineHeight: 28,
+    fontSize: 19,
+    lineHeight: 25,
     marginTop: 12,
   },
-  strong: { fontFamily: fonts.bold },
+  strong: { fontFamily: fonts.bold, fontWeight: "normal" },
+  em: { fontFamily: fonts.italic, fontStyle: "normal" },
   code_inline: {
     fontFamily: fonts.mono,
     fontSize: 14,
@@ -107,14 +108,18 @@ type AstNode = {
 };
 
 /** Height of the tallest inline formula in a text group, in points. */
-function tallestMath(nodes: AstNode[], fontSize: number): number {
+function tallestMath(
+  nodes: AstNode[],
+  fontSize: number,
+  lineHeight: number,
+): number {
   return nodes.reduce(
     (max, node) =>
       Math.max(
         max,
         node.type === "math_inline"
-          ? inlineMathHeight(node.content, fontSize)
-          : tallestMath(node.children ?? [], fontSize),
+          ? inlineMathHeight(node.content, fontSize, lineHeight)
+          : tallestMath(node.children ?? [], fontSize, lineHeight),
       ),
     0,
   );
@@ -136,9 +141,8 @@ function lineOf(
   const heading = parents.find((p) => /^heading\d$/.test(p.type));
   const headingStyle = heading && styles[heading.type];
   const size = headingStyle?.fontSize ?? fontSize;
-  const base =
-    headingStyle?.lineHeight ?? styles.textgroup?.lineHeight ?? 0;
-  const view = tallestMath(group.children, size);
+  const base = headingStyle?.lineHeight ?? styles.textgroup?.lineHeight ?? 0;
+  const view = tallestMath(group.children, size, base);
   // A formula view rises by half the extra line height (see InlineMath), so
   // it fits a line of height L when view + (L - base) / 2 <= L.
   // Slack so a top edge is never shaved; the title font sits higher in its line.
@@ -168,7 +172,7 @@ const hasMath = (node: AstNode): boolean =>
   node.type === "math_inline" || (node.children ?? []).some(hasMath);
 
 /** Widest piece of a cell that cannot wrap. Words are estimated: a little
- * wide for Source Sans, so they are never split. */
+ * wide for Chivo, so they are never split. */
 function unbreakableWidth(node: AstNode, fontSize: number): number {
   if (node.type === "math_inline")
     return inlineMathWidth(node.content, fontSize);
@@ -180,7 +184,7 @@ function unbreakableWidth(node: AstNode, fontSize: number): number {
     0,
     ...(node.content ?? "").split(/\s+/).map((word) => word.length),
   );
-  return longest * fontSize * 0.6 * PixelRatio.getFontScale();
+  return longest * fontSize * 0.65 * PixelRatio.getFontScale();
 }
 
 /** Per column of a table, the widest content that cannot wrap. */
@@ -311,7 +315,7 @@ function rulesFor(fontSize: number, color: string = colors.text): RenderRules {
             tex={node.content}
             fontSize={line?.size ?? fontSize}
             color={color}
-            extraLift={line ? (line.lineHeight - line.base) / 2 : 0}
+            lineHeight={line?.lineHeight}
           />
         );
       },
@@ -368,7 +372,7 @@ export const CompactProse = memo(function CompactProse({
         color,
         fontSize,
       },
-      textgroup: { lineHeight: Math.round(fontSize * 1.35) },
+      textgroup: { lineHeight: Math.round(fontSize * 1.42) },
       paragraph: { marginTop: 0, marginBottom: 0 },
     } as typeof style;
     compactStyles.set(key, compact);

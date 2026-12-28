@@ -7,6 +7,9 @@ provider credentials and saved sessions. iOS is supported; Android is experiment
 To install the app on your own phone, see the
 [install guide](../docs/mobile/install.md). This page is for development.
 
+Its look is the desktop's **Lab Dark** theme: colors, type and spacing live in
+`src/theme.ts` and follow `src/core/themes.ts`.
+
 ## Development
 
 Use Node 22.13 or newer and Xcode with an iOS simulator installed.
@@ -94,7 +97,9 @@ failure. If a send times out, refresh the session before sending again.
 
 ## What works in this first version
 
-- Search and filter teaching/practice sessions, start a new one, and read replies.
+- Search and filter teaching, practice and voice sessions in one list, start a new
+  one, and read replies. **Continue** reopens the latest session waiting for you.
+- On an iPad at least 1000 points wide, the list stays beside the open session.
 - Answer native single/multiple choice, preference and free-recall questions,
   including confidence, reasoning and “I don't know”; work through practice
   problems, skip, continue, retry, stop, and request the next problem.
@@ -115,8 +120,8 @@ simulator can pair using a pasted link or a `learnharness://pair?code=…` deep 
 Never commit generated pairing links, device tokens, or simulator credentials.
 
 The repository's root license applies to this companion. The original Expo
-scaffold notice is retained separately in `LICENSE.expo-template`; the bundled
-Computer Modern font notice is in `assets/fonts/OFL.txt`.
+scaffold notice is retained separately in `LICENSE.expo-template`. The fonts, Chivo
+and JetBrains Mono, come from `@expo-google-fonts` with their OFL notices.
 
 ## Offline example sessions
 
