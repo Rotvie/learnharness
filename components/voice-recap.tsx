@@ -57,8 +57,8 @@ export function VoiceRecapView({ recap, sending = false, error, onContinue }: {
 				<div className="mt-7">
 					{sent
 						? <Button asChild variant="outline"><Link href={`/chat/${chat!.id}`}>Open session</Link></Button>
-						: <Button data-testid="voice-continue" disabled={sending} onClick={onContinue}>{sending ? "Sending…" : chat ? "Continue in its session" : "Continue in a new session"}</Button>}
-					{!sent && <p className="mt-2 font-ui text-xs text-muted-foreground">Sends these points to the teacher as your message.</p>}
+						: <Button data-testid="voice-continue" disabled={sending} onClick={onContinue}>{sending ? "Sending…" : "Continue by text"}</Button>}
+					{!sent && <p className="mt-2 font-ui text-xs text-muted-foreground">{chat ? "Sends these points to the teacher in its session, as your message." : "Sends these points to the teacher in a new session, as your message."} To go on by voice, open this conversation on your phone.</p>}
 				</div>
 				{recap.boards.length > 0 && (
 					<Section title="On screen">

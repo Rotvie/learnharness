@@ -42,16 +42,16 @@ describe("voice in the session list", () => {
 describe("VoiceRecapView", () => {
 	it("shows what was explained, what is open and every turn", () => {
 		const html = render(recap());
-		for (const text of ["20 min", "Usa los eigenvectores", "Por qué se centra", "Reduce dimensiones", "Continue in a new session"]) assert.ok(html.includes(text), text);
+		for (const text of ["20 min", "Usa los eigenvectores", "Por qué se centra", "Reduce dimensiones", "Continue by text", "in a new session"]) assert.ok(html.includes(text), text);
 	});
 	it("links its session, and offers the send only once", () => {
 		const chat = { id: "c1", title: "Statistics" };
-		assert.match(render(recap({ chatId: "c1", chat })), /href="\/chat\/c1"[\s\S]*Continue in its session/);
+		assert.match(render(recap({ chatId: "c1", chat })), /href="\/chat\/c1"[\s\S]*Continue by text[\s\S]*in its session/);
 		const sent = render(recap({ chatId: "c1", chat, sentAt: "2026-12-27T22:00:00.000Z" }));
 		assert.match(sent, /Open session/);
 		assert.doesNotMatch(sent, /voice-continue/);
 		// The session it was sent to was deleted: it can go on in a new one.
-		assert.match(render(recap({ chatId: "c1", sentAt: "2026-12-27T22:00:00.000Z" })), /Continue in a new session/);
+		assert.match(render(recap({ chatId: "c1", sentAt: "2026-12-27T22:00:00.000Z" })), /Continue by text[\s\S]*in a new session/);
 	});
 	it("offers nothing to send before the recap, and shows failures", () => {
 		const html = render(recap({ status: "processing", busy: true }), "Session busy");

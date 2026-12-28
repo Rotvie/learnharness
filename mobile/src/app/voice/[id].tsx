@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   ScrollView,
@@ -7,7 +7,7 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { router, useLocalSearchParams } from "expo-router";
+import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { Button, Header, Notice } from "../../components/Controls";
 import { ConnectionBanner } from "../../components/ConnectionBanner";
 import { VoiceBoardView } from "../../components/VoiceBoardView";
@@ -31,6 +31,25 @@ export default function VoiceRecapScreen() {
   const [sent, setSent] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
   const [showAll, setShowAll] = useState(false);
+  /** Two quick taps must not open two calls. */
+  const calling = useRef(false);
+  useFocusEffect(
+    useCallback(() => {
+      calling.current = false;
+    }, []),
+  );
+  const keepTalking = () => {
+    if (!data || calling.current) return;
+    calling.current = true;
+    router.push({
+      pathname: "/voice/live",
+      params: {
+        fromId: data.id,
+        topic: data.topic,
+        language: data.language ?? "es",
+      },
+    });
+  };
 
   // Arriving from a call: report its end, again after any lost connection.
   useEffect(() => {
@@ -110,19 +129,27 @@ export default function VoiceRecapScreen() {
               items={data.unclear}
               empty="Nothing left open from this conversation."
             />
-            {data.chatId && data.unclear.length > 0 && (
-              <View style={{ marginTop: 22, gap: 12 }}>
+            <View style={{ marginTop: 22, gap: 12 }}>
+              <Button
+                testID="voice-keep-talking"
+                disabled={status !== "connected"}
+                onPress={keepTalking}
+              >
+                Keep talking
+              </Button>
+              {data.chatId && data.unclear.length > 0 && (
                 <Button
+                  secondary
                   testID="voice-send-open"
                   busy={sending}
                   disabled={sent || status !== "connected"}
                   onPress={() => void send()}
                 >
-                  {sent ? "Sent to your session" : "Work on this in my session"}
+                  {sent ? "Sent to your session" : "Continue by text"}
                 </Button>
-                {sendError && <Notice error>{sendError}</Notice>}
-              </View>
-            )}
+              )}
+              {sendError && <Notice error>{sendError}</Notice>}
+            </View>
             {data.boards.length > 0 && (
               <View style={styles.section}>
                 <Text style={ui.subtitle}>On screen</Text>

@@ -37,10 +37,13 @@ keeps the API key, owns one agent per language and mints one call token at a tim
 
 - `GET /api/mobile/voice` → `{available,sessions:[{id,topic,startedAt,status,seconds}]}`.
   `available` is false without an ElevenLabs key.
-- `POST /api/mobile/voice`, body `{topic?,chatId?,language?}` (a topic
-  or a session is required; `language` is `es`, the default, or `en`) →
+- `POST /api/mobile/voice`, body `{topic?,chatId?,fromId?,language?}` (a topic,
+  a session or an earlier conversation is required; `language` is `es`, the default, or `en`) →
   `{id,topic,token,variables}`. With `chatId`, the variables carry that session's
-  recent mistakes.
+  recent mistakes. `fromId` goes alone: it names a finished conversation, whose
+  topic and session the new one takes, and the variables carry what was explained,
+  what is open and how it ended, up to five conversations back. The new record
+  keeps it as `continues`.
 - `POST /api/mobile/voice/:id`, body `{conversationId?,ended?}`: the phone reports
   the call's id once connected, and its end.
 - `GET /api/mobile/voice/:id` → the record: `status` (`active`, `processing`,
