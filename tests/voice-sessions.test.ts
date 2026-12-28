@@ -172,6 +172,8 @@ describe("tutor tools", () => {
 		const phone = readFileSync(join(process.cwd(), "mobile/src/lib/voice.ts"), "utf8").match(/DRAWINGS = \[([^\]]+)\]/)![1]!;
 		assert.deepEqual(tools.filter(tool => tool.type === "client").map(tool => tool.name), ["show_on_screen", ...phone.match(/draw_\w+/g)!]);
 		for (const { name } of tools) assert.ok(prompt.includes(name), name);
+		// The tutor waits for the phone only where the phone works something out.
+		assert.deepEqual(tools.flatMap(tool => tool.type === "client" && "expects_response" in tool && tool.expects_response ? [tool.name] : []), ["draw_plane"]);
 		// Two braces together would be read as a template variable.
 		assert.doesNotMatch(JSON.stringify(tools.map(tool => tool.description)), /\{\{/);
 	});
@@ -308,6 +310,16 @@ describe("reading a call", () => {
 			{ title: "Policy", markdown: "$$\n\\pi\n$$", visual: { tool: "draw_bars", items: [{ label: "a", value: 1 }] } },
 			{ title: "Ciclo", markdown: "", visual: { tool: "draw_flow", steps: ["a", "b"] } },
 		]);
+	});
+	it("leaves out a construction the phone refused", () => {
+		const call = (request_id: string, title: string) => ({ request_id, tool_name: "draw_plane", params_as_json: JSON.stringify({ title, shapes: [] }) });
+		const { boards } = readConversation({ transcript: [
+			{ role: "agent", tool_calls: [call("a", "Rechazada")] },
+			{ role: "agent", tool_results: [{ request_id: "a", tool_name: "draw_plane", result_value: "Not drawn: that line is vertical." }] },
+			{ role: "agent", tool_calls: [call("b", "Dibujada")] },
+			{ role: "agent", tool_results: [{ request_id: "b", tool_name: "draw_plane", result_value: "Drawn. P = (-1, 0), on the x axis." }] },
+		] });
+		assert.deepEqual(boards.map(board => board.title), ["Dibujada"]);
 	});
 	it("tolerates missing parts", () => {
 		assert.deepEqual(readConversation(null), { settled: false, seconds: 0, turns: [], boards: [], understood: [], unclear: [] });

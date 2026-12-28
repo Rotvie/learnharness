@@ -128,7 +128,11 @@ export default function VoiceRecapScreen() {
                 <Text style={ui.subtitle}>On screen</Text>
                 {data.boards.map((board, index) => (
                   <View key={index} style={[ui.panel, { marginTop: 12 }]}>
-                    <VoiceBoardView board={board} background={colors.surface} />
+                    <VoiceBoardView
+                      boards={data.boards}
+                      index={index}
+                      background={colors.surface}
+                    />
                   </View>
                 ))}
               </View>
