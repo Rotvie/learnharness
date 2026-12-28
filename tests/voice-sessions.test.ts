@@ -119,6 +119,26 @@ describe("a tutor per language", () => {
 		assert.equal(voiceStore.get(start.id)?.language, "en");
 		assert.ok(voiceStore.agent("es") && voiceStore.agent("en"));
 	});
+	it("connects each call to its own language's tutor, also after one was deleted", async () => {
+		let made = 0, gone = "";
+		answer = (method, path) => path === "/v1/convai/agents/create" ? { body: { agent_id: `made_${++made}` } }
+			: gone && path.includes(gone) ? { status: 404 } : upstream(method, path);
+		await Promise.all([begin(), begin({ topic: "PCA", language: "en" })]);
+		const es = voiceStore.agent("es")!.agentId, en = voiceStore.agent("en")!.agentId;
+		assert.notEqual(es, en);
+		const languageOf = (id: string) => (calls.filter(call => call.path === "/v1/convai/agents/create")[Number(id.slice(5)) - 1]!.body as ReturnType<typeof voiceAgentConfig>).conversation_config.agent.language;
+		assert.deepEqual([languageOf(es), languageOf(en)], ["es", "en"]);
+		const token = () => calls.filter(call => call.path.includes("/token")).at(-1)!.path;
+		await begin();
+		assert.ok(token().endsWith(`agent_id=${es}`));
+		await begin({ topic: "PCA", language: "en" });
+		assert.ok(token().endsWith(`agent_id=${en}`));
+		gone = en;
+		await begin({ topic: "PCA", language: "en" });
+		assert.equal(voiceStore.agent("es")!.agentId, es);
+		assert.equal(languageOf(voiceStore.agent("en")!.agentId), "en");
+		assert.ok(token().endsWith(`agent_id=${voiceStore.agent("en")!.agentId}`));
+	});
 	it("uses Spanish for a phone that does not send one, and refuses others", async () => {
 		const start = await begin();
 		assert.match(start.variables.opening!, /^Hola/);
