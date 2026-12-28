@@ -2,6 +2,16 @@
  * ElevenLabs by the computer, replaces it once the call ends. */
 import { readVisual } from "./visual";
 
+/** The language the tutor speaks, by its own name. */
+export const LANGUAGES = [
+  { id: "es", name: "Español" },
+  { id: "en", name: "English" },
+] as const;
+export type VoiceLanguage = (typeof LANGUAGES)[number]["id"];
+/** Anything unknown, or nothing chosen yet, is Spanish. */
+export const readLanguage = (value: unknown): VoiceLanguage =>
+  LANGUAGES.find(({ id }) => id === value)?.id ?? "es";
+
 export interface VoiceTurn {
   role: "tutor" | "learner";
   text: string;
@@ -25,6 +35,8 @@ export interface VoiceList {
   sessions: VoiceSummary[];
 }
 export interface VoiceSession extends VoiceSummary {
+  /** Missing in conversations from before the choice, all in Spanish. */
+  language?: VoiceLanguage;
   chatId: string | null;
   turns: VoiceTurn[];
   boards: VoiceBoard[];
@@ -206,7 +218,13 @@ export function clock(seconds: number): string {
 }
 
 /** What the learner sends to the study session, only when they ask to. */
-export const followUp = (topic: string, unclear: string[]) =>
-  `Conversé por voz sobre «${topic}» y esto me quedó pendiente:\n${unclear
-    .map((item) => `- ${item}`)
-    .join("\n")}\n\nAyúdame a resolverlo, empezando por lo más básico.`;
+export function followUp(
+  topic: string,
+  unclear: string[],
+  language: VoiceLanguage = "es",
+): string {
+  const points = unclear.map((item) => `- ${item}`).join("\n");
+  return language === "en"
+    ? `I talked through "${topic}" with the voice tutor, and this is still open for me:\n${points}\n\nHelp me work it out, starting from the basics.`
+    : `Conversé por voz sobre «${topic}» y esto me quedó pendiente:\n${points}\n\nAyúdame a resolverlo, empezando por lo más básico.`;
+}

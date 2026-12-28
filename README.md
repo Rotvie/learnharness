@@ -30,12 +30,12 @@
 ## What this fork adds
 
 - **Learn on your phone or tablet.** Lessons, quizzes and practice from the computer, on iPhone, iPad and Android. Answer in writing or with a photo of your work.
-- **Talk with a voice tutor.** From the phone app, pick a concept and talk it through. The tutor asks one question at a time, draws while it speaks and has you explain the idea back. The computer then keeps what you explained and what is still open, and can send it to a study session. The tutor speaks Spanish for now, and needs your own [ElevenLabs key](docs/getting-started.md#voice-sessions-on-the-phone).
-- **Cold practice.** Ask for a problem without being told which idea it needs. The tutor looks for one that is due in your earlier work, then asks you to defend a step. [How it works](docs/getting-started.md#start-a-session)
+- **Talk with a voice tutor.** From the phone app, pick a concept and talk it through. The tutor asks one question at a time, draws while it speaks and has you explain the idea back. The computer then keeps what you explained and what is still open, and can send it to a study session. The tutor speaks Spanish or English, and needs your own [ElevenLabs key](docs/getting-started.md#voice-sessions-on-the-phone).
+- **Cold practice.** Ask for a problem without being told which idea it needs. When your saved sessions have one that is due, the tutor picks it. Then it asks you to defend a step. [How it works](docs/getting-started.md#start-a-session)
 - **Lab themes and Continue.** Lab Light and Lab Dark are under Settings → Appearance. Continue, on the home screen, reopens the question that is waiting for you.
 
 > [!NOTE]
-> The current download, beta 3, has the phone app only. Voice, cold practice, the Lab themes and Continue come with the next beta. Until then, build the [desktop](docs/development.md) and [phone](mobile/README.md) apps from this branch.
+> Of these, the current download, beta 3, includes only the phone app and the desktop app it connects to. Voice, cold practice, the Lab themes and Continue come with the next beta. Until then, build the [desktop](docs/development.md) and [phone](mobile/README.md) apps from this branch.
 
 ![A lesson in the Lab Dark theme, with a question waiting for an answer](docs/assets/fork-session.png)
 

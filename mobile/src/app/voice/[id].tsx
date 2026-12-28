@@ -50,7 +50,7 @@ export default function VoiceRecapScreen() {
     try {
       await request("POST", `/api/mobile/chats/${data.chatId}`, {
         type: "text",
-        text: followUp(data.topic, data.unclear),
+        text: followUp(data.topic, data.unclear, data.language),
       });
       setSent(true);
       router.push(`/session/${data.chatId}`);

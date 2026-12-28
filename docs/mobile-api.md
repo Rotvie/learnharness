@@ -33,17 +33,19 @@ or plugin administration is exposed by this API.
 
 A voice session is a spoken conversation about one concept. ElevenLabs Agents
 runs it, and audio goes straight between the phone and ElevenLabs. The desktop
-keeps the API key, owns the agent and mints one call token at a time.
+keeps the API key, owns one agent per language and mints one call token at a time.
 
 - `GET /api/mobile/voice` → `{available,sessions:[{id,topic,startedAt,status,seconds}]}`.
   `available` is false without an ElevenLabs key.
-- `POST /api/mobile/voice`, body `{topic?,chatId?}` (one is required) →
+- `POST /api/mobile/voice`, body `{topic?,chatId?,language?}` (a topic
+  or a session is required; `language` is `es`, the default, or `en`) →
   `{id,topic,token,variables}`. With `chatId`, the variables carry that session's
   recent mistakes.
 - `POST /api/mobile/voice/:id`, body `{conversationId?,ended?}`: the phone reports
   the call's id once connected, and its end.
 - `GET /api/mobile/voice/:id` → the record: `status` (`active`, `processing`,
-  `done` or `lost`), `turns`, `boards`, `understood`, `unclear`, `busy`.
+  `done` or `lost`), `turns`, `boards`, `understood`, `unclear`, `busy`, and
+  `language`, missing in records older than the choice (Spanish).
 
 During the call the tutor fills a board through four client tools:
 `show_on_screen` (Markdown and LaTeX), `draw_plane`, `draw_bars` and

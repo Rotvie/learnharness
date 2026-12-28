@@ -42,6 +42,7 @@ import {
   liveCall,
   PAUSE_LIMIT,
   PAUSE_WARNING,
+  readLanguage,
   whileCalling,
   type VoiceStart,
 } from "../../lib/voice";
@@ -79,10 +80,13 @@ export default function LiveVoiceScreen() {
 
 function LiveCall() {
   useKeepAwake();
-  const { topic, chatId } = useLocalSearchParams<{
+  const params = useLocalSearchParams<{
     topic?: string;
     chatId?: string;
+    language?: string;
   }>();
+  const { topic, chatId } = params;
+  const language = readLanguage(params.language);
   const { request, status: computer } = useConnection();
   const { startSession, endSession, sendUserActivity, sendContextualUpdate } =
     useConversationControls();
@@ -130,6 +134,7 @@ function LiveCall() {
       const start = await request<VoiceStart>("POST", "/api/mobile/voice", {
         ...(topic ? { topic } : {}),
         ...(chatId ? { chatId } : {}),
+        language,
       });
       if (left.current) return;
       session.current = start.id;
@@ -210,7 +215,7 @@ function LiveCall() {
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not start the call.");
     }
-  }, [request, topic, chatId, startSession, leave, captions]);
+  }, [request, topic, chatId, language, startSession, leave, captions]);
 
   useEffect(() => {
     if (started.current || computer !== "connected") return;
@@ -279,7 +284,9 @@ function LiveCall() {
       setMuted(next);
       if (next)
         sendContextualUpdate(
-          "El estudiante pausó para pensar. Espera en silencio.",
+          language === "en"
+            ? "The learner paused to think. Wait in silence."
+            : "El estudiante pausó para pensar. Espera en silencio.",
         );
     });
     if (sent) setPaused(next);

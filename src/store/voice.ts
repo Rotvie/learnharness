@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { PATHS } from "../../config.ts";
 import { emit } from "../core/events.ts";
-import type { VoiceRecord } from "../core/voice.ts";
+import type { VoiceLanguage, VoiceRecord } from "../core/voice.ts";
 import { removeLeftoverTemps, writeFileAtomicSync } from "./atomic-write.ts";
 
 const ID = /^voice_[A-Za-z0-9]{8,64}$/;
@@ -18,6 +18,8 @@ function writeJson(name: string, value: unknown): void {
 }
 
 export interface VoiceAgentRef { agentId: string; hash: string }
+/** One agent per language. The Spanish one keeps the name it had when it was the only one. */
+const agentFile = (language: VoiceLanguage) => language === "es" ? "agent" : `agent-${language}`;
 export const voiceStore = {
 	get(id: string): VoiceRecord | null {
 		if (!ID.test(id)) return null;
@@ -44,9 +46,9 @@ export const voiceStore = {
 			removeLeftoverTemps(fileFor(record.id));
 		}
 	},
-	agent(): VoiceAgentRef | null {
-		const ref = readJson("agent") as VoiceAgentRef | null;
+	agent(language: VoiceLanguage): VoiceAgentRef | null {
+		const ref = readJson(agentFile(language)) as VoiceAgentRef | null;
 		return typeof ref?.agentId === "string" && typeof ref.hash === "string" ? ref : null;
 	},
-	saveAgent(ref: VoiceAgentRef): void { writeJson("agent", ref); },
+	saveAgent(language: VoiceLanguage, ref: VoiceAgentRef): void { writeJson(agentFile(language), ref); },
 };

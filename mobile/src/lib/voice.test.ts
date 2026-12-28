@@ -5,6 +5,7 @@ import {
   clock,
   emptyCall,
   followUp,
+  readLanguage,
   liveCall,
   spokenText,
   whileCalling,
@@ -87,6 +88,8 @@ test("clock and follow-up text", () => {
     followUp("PPO", ["el ratio", "el clip"]),
     /- el ratio\n- el clip/,
   );
+  assert.match(followUp("PPO", ["the clip"], "en"), /still open.*\n- the clip/);
+  assert.deepEqual([null, "fr", "en"].map(readLanguage), ["es", "es", "en"]);
 });
 
 const part = (state = emptyCall, text: string, event: number) =>

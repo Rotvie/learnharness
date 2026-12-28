@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   KeyboardAvoidingView,
   Platform,
@@ -10,16 +10,23 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { router, useLocalSearchParams } from "expo-router";
 import { Button, Header, Notice } from "../../components/Controls";
 import { ConnectionBanner } from "../../components/ConnectionBanner";
 import { useConnection } from "../../state/Connection";
 import { usePolling } from "../../state/usePolling";
 import type { SessionSummary } from "../../lib/contracts";
-import type { VoiceList } from "../../lib/voice";
+import {
+  LANGUAGES,
+  readLanguage,
+  type VoiceLanguage,
+  type VoiceList,
+} from "../../lib/voice";
 import { colors, ui } from "../../theme";
 
 const RECENT = 5;
+const LANGUAGE_KEY = "voice-language";
 
 /** Choose what to talk about. Earlier conversations are in the session list. */
 export default function VoiceScreen() {
@@ -31,19 +38,35 @@ export default function VoiceScreen() {
   );
   const [topic, setTopic] = useState("");
   const [picked, setPicked] = useState<string | null>(params.chatId ?? null);
+  /** The last choice. Nothing starts before it is known. */
+  const [language, setLanguage] = useState<VoiceLanguage | null>(null);
+  useEffect(() => {
+    AsyncStorage.getItem(LANGUAGE_KEY)
+      .catch(() => null)
+      .then((saved) => setLanguage((now) => now ?? readLanguage(saved)));
+  }, []);
+  const choose = (next: VoiceLanguage) => {
+    setLanguage(next);
+    AsyncStorage.setItem(LANGUAGE_KEY, next).catch(() => {});
+  };
   const teaching = (chats?.chats ?? []).filter((c) => c.kind === "teach");
   const recent = teaching.slice(0, RECENT);
   const extra = teaching.find((c) => c.id === picked);
   if (extra && !recent.includes(extra)) recent.unshift(extra);
   const available = voice.data?.available;
   const ready =
-    status === "connected" && !demo && available && (!!topic.trim() || !!extra);
+    status === "connected" &&
+    !demo &&
+    available &&
+    !!language &&
+    (!!topic.trim() || !!extra);
   const start = () =>
     router.push({
       pathname: "/voice/live",
       params: {
         ...(topic.trim() ? { topic: topic.trim() } : {}),
         ...(extra ? { chatId: extra.id } : {}),
+        ...(language ? { language } : {}),
       },
     });
   return (
@@ -122,6 +145,32 @@ export default function VoiceScreen() {
               )}
             </>
           )}
+          <Text style={[ui.subtitle, styles.section]}>Tutor speaks</Text>
+          <View accessibilityRole="radiogroup" style={styles.chips}>
+            {LANGUAGES.map(({ id, name }) => {
+              const selected = id === language;
+              return (
+                <Pressable
+                  key={id}
+                  testID={`voice-language-${id}`}
+                  accessibilityRole="radio"
+                  accessibilityState={{ checked: selected }}
+                  onPress={() => choose(id)}
+                  style={[styles.chip, selected && styles.chipSelected]}
+                >
+                  <Text
+                    style={[
+                      ui.label,
+                      { fontSize: 13 },
+                      selected && { color: colors.accent },
+                    ]}
+                  >
+                    {name}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
           <Button
             testID="voice-start"
             disabled={!ready}
