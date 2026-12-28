@@ -17,7 +17,7 @@
 > | iPhone, iPad | [Build it with a Mac and Xcode](docs/mobile/install.md#iphone-and-ipad); there is no download yet |
 > | Android (experimental) | [Download](https://github.com/Rotvie/learnharness/releases) · [steps](docs/mobile/install.md#android) |
 >
-> Report problems with these builds in [this fork's issues](https://github.com/Rotvie/learnharness/issues). The phone app started as [rauldoesnothing's iOS companion](https://github.com/amosblomqvist/learnharness/pull/1181). Everything below is the original README, and its download links lead to the official app.
+> Report problems with these builds in [this fork's issues](https://github.com/Rotvie/learnharness/issues). The phone app started as [rauldoesnothing's iOS companion](https://github.com/amosblomqvist/learnharness/pull/1181). After [What this fork adds](#what-this-fork-adds), everything is the original README, and its download links lead to the official app.
 
 <p align="center">
   <a href="https://learnharness.ai">Download</a> ·
@@ -26,6 +26,22 @@
   <a href="https://github.com/amosblomqvist/learnharness/issues">Issues</a> ·
   <a href="https://discord.gg/5tCHHQEB2e">Discord</a>
 </p>
+
+## What this fork adds
+
+- **Learn on your phone or tablet.** Lessons, quizzes and practice from the computer, on iPhone, iPad and Android. Answer in writing or with a photo of your work.
+- **Talk with a voice tutor.** From the phone app, pick a concept and talk it through. The tutor asks one question at a time, draws while it speaks and has you explain the idea back. The computer then keeps what you explained and what is still open, and can send it to a study session. The tutor speaks Spanish for now, and needs your own [ElevenLabs key](docs/getting-started.md#voice-sessions-on-the-phone).
+- **Cold practice.** Ask for a problem without being told which idea it needs. The tutor looks for one that is due in your earlier work, then asks you to defend a step. [How it works](docs/getting-started.md#start-a-session)
+- **Lab themes and Continue.** Lab Light and Lab Dark are under Settings → Appearance. Continue, on the home screen, reopens the question that is waiting for you.
+
+> [!NOTE]
+> The current download, beta 3, has the phone app only. Voice, cold practice, the Lab themes and Continue come with the next beta. Until then, build the [desktop](docs/development.md) and [phone](mobile/README.md) apps from this branch.
+
+![A lesson in the Lab Dark theme, with a question waiting for an answer](docs/assets/fork-session.png)
+
+![The recap of a voice conversation: what the learner explained and what is still open](docs/assets/fork-voice.png)
+
+## About LearnHarness
 
 LearnHarness uses AI agents to plan and teach lessons from your current understanding to your goal. It builds a detailed picture of what you understand and how you reason. That picture is updated as you learn.
 
