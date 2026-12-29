@@ -398,9 +398,14 @@ function readPlane(
     shape.kind === "area" ? [shape.from, shape.to] : [],
   );
   const xs = [...fixed.map(({ x }) => x), ...areas];
+  // A point at the very end of the axis would be cut in half.
+  const edge = 0.05 * ((to ?? 0) - (from ?? 0));
   const x: [number, number] =
     from !== null && to !== null && from < to
-      ? [Math.min(from, ...xs), Math.max(to, ...xs)]
+      ? [
+          Math.min(from, ...areas, ...fixed.map((at) => at.x - edge)),
+          Math.max(to, ...areas, ...fixed.map((at) => at.x + edge)),
+        ]
       : curved && !xs.length
         ? [-3, 3]
         : span(curved ? xs : [0, ...xs], built.exact ? 0.35 : 0.12);
@@ -501,7 +506,10 @@ function readBars(raw: Record<string, unknown>): Bars | null {
     });
   if (!items.length) return null;
   const values = items.flatMap(({ value, before }) => [value, before ?? 0]);
-  const unit = label(raw.unit).slice(0, 8);
+  // "33 %" reads well together; "2.33bits" does not.
+  const unit = label(raw.unit)
+    .slice(0, 8)
+    .replace(/^(?=\p{L}{2})/u, " ");
   const high = Math.max(0, ...values);
   return {
     kind: "bars",

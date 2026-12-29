@@ -41,13 +41,16 @@ export interface VoiceRecord {
 	plan?: string;
 	/** The boards prepared for it, which the call shows by their id. */
 	scenes?: VoiceScene[];
+	/** The boards that reached the screen, told by the phone: an interruption
+	 * drops some that the saved call still lists. */
+	shown?: VoiceBoard[];
 	/** When this computer sent the recap to the study session. Sent only once. */
 	sentAt?: string;
 }
 /** One conversation in a list. */
 export type VoiceSummary = Pick<VoiceRecord, "id" | "topic" | "startedAt" | "status" | "seconds">;
 /** The recap this computer shows. */
-export type VoiceRecap = Omit<VoiceRecord, "version" | "conversationId" | "issuedId" | "plan"> & {
+export type VoiceRecap = Omit<VoiceRecord, "version" | "conversationId" | "issuedId" | "plan" | "scenes" | "shown"> & {
 	/** The study session it belongs to, while that session exists. */
 	chat: { id: string; title: string } | null;
 	busy: boolean;
@@ -94,7 +97,7 @@ El material ya está preparado: un plan y unas escenas de pizarra con sus dibujo
 - Cuenta una historia sobre un solo ejemplo: qué problema hay, qué pasa en el ejemplo, por qué, y solo entonces el nombre. Dale a cada idea el espacio que necesite para tener sentido.
 - Usa show_scene al empezar a hablar de lo que muestra. Entra con una frase corta, llama a la herramienta y sigue hablando de lo que ya se ve: "la flecha azul", "la primera fila". Un turno puede recorrer varias escenas. Puedes saltarte una o volver a otra.
 - Lo que nombras tiene que estar en la pizarra, con los mismos números. Si vas a decir una matriz, un vector o una fórmula, muéstrala; si preguntas por un dibujo, tiene que estar a la vista.
-- Si pregunta algo que las escenas no cubren, respóndele y dibuja tú con draw_plane, draw_bars, draw_flow o show_on_screen. La respuesta de la herramienta te dice qué quedó dibujado.
+- Si pregunta algo que las escenas no cubren, respóndele y dibuja tú con draw_plane, draw_bars, draw_flow o show_on_screen. draw_plane te responde qué quedó dibujado.
 - Si dice que algo no se ve bien o no se entiende, créele. Cambia el dibujo o el ejemplo; no repitas el mismo.
 
 # Cómo conversas
@@ -146,7 +149,7 @@ The material is ready: a plan and a set of board scenes with their drawings, for
 - Tell one story about a single example: what the problem is, what happens in the example, why, and only then the name. Give each idea the room it needs to make sense.
 - Use show_scene as you start talking about what it shows. Come in with one short sentence, call the tool and go on talking about what is now visible: "the blue arrow", "the first row". One turn can go through several scenes. You can skip one or go back to another.
 - What you name has to be on the board, with the same numbers. If you are about to say a matrix, a vector or a formula, show it; if you ask about a drawing, it has to be in sight.
-- If they ask something the scenes do not cover, answer it and draw it yourself with draw_plane, draw_bars, draw_flow or show_on_screen. The tool's answer tells you what ended up on the board.
+- If they ask something the scenes do not cover, answer it and draw it yourself with draw_plane, draw_bars, draw_flow or show_on_screen. draw_plane answers what ended up on the board.
 - If they say something looks wrong or is not clear, believe them. Change the drawing or the example; do not repeat the same one.
 
 # How you talk with them
@@ -492,6 +495,19 @@ const object = (value: unknown): Record<string, unknown> => value && typeof valu
 /** Expression marks such as [warm] steer the voice and are not words. Two pieces
  * of one reply can arrive with no space between them. */
 const spoken = (text: string) => text.replace(/\[[a-zA-Z][a-zA-Z ,'-]{0,30}\]\s*/g, "").replace(/(\p{Ll}[.!?…])(?=[\p{Lu}¿¡])/gu, "$1 ").trim();
+
+/** The boards the phone says it showed. */
+export function readShown(value: unknown): VoiceBoard[] | null {
+	if (!Array.isArray(value)) return null;
+	return value.slice(0, 80).map(object).flatMap(({ title, markdown, visual }) => {
+		const drawing = object(visual);
+		const board: VoiceBoard = {
+			title: typeof title === "string" ? title.slice(0, 120) : "", markdown: typeof markdown === "string" ? markdown.slice(0, 4000) : "",
+			...(typeof drawing.tool === "string" && JSON.stringify(drawing).length <= 20_000 ? { visual: drawing } : {}),
+		};
+		return board.markdown.trim() || board.visual ? [board] : [];
+	});
+}
 
 /** Reads ElevenLabs' saved conversation. `settled` is false until its analysis ends. */
 export function readConversation(value: unknown, scenes: readonly VoiceScene[] = []): Pick<VoiceRecord, "seconds" | "turns" | "boards" | "understood" | "unclear"> & { settled: boolean } {

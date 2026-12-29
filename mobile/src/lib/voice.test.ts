@@ -250,4 +250,25 @@ test("a board waits for the words it goes with, and an interruption drops it", (
   assert.deepEqual([silent(1000), silent(1600)], [1, 0]);
   const cut = step(at(1500), { type: "interrupted" });
   assert.deepEqual([cut.boards.length, cut.coming.length], [1, 0]);
+  // What the reply still asks for came too late, until someone speaks again.
+  const late = (state: typeof call) =>
+    step(state, { type: "board", board: board("tres"), now: 1600 }).coming;
+  const piece = (event: number) =>
+    step(cut, { type: "part", text: " Y sigo", event });
+  assert.equal(late(cut).length, 0);
+  assert.equal(late(piece(3)).length, 0);
+  assert.equal(late(piece(4)).length, 1);
+  const asked = step(cut, {
+    type: "message",
+    role: "learner",
+    text: "¿Por qué?",
+    event: 4,
+  });
+  // It opens the next reply, so it waits for no words.
+  assert.deepEqual(late(asked)[0].since, {
+    event: -1,
+    at: 0,
+    letters: 0,
+    asked: 1600,
+  });
 });

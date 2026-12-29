@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { catalogue, newProgress, openScene, readScenes } from "./lesson";
+import { newCaptions } from "./captions";
+import { catalogue, openScene, readScenes } from "./lesson";
+import { emptyCall, liveCall, seenBoards, type LiveEvent } from "./voice";
 
 const image = (matrix: number[], title = "Círculo") => ({
   title,
@@ -57,18 +59,49 @@ test("the tutor's list says what is seen, and opens no template variable", () =>
 });
 test("an answer stays hidden until its question was answered", () => {
   const scenes = readScenes(raw);
-  const progress = newProgress();
-  const show = (id: string, learner_answer?: string) =>
-    openScene(scenes, progress, { id, learner_answer });
-  progress.heard = 2;
+  let call = emptyCall;
+  const step = (event: LiveEvent) => {
+    call = liveCall(call, event);
+  };
+  const say = (role: "tutor" | "learner", text: string, event: number) =>
+    step({ type: "message", role, text, event });
+  const tick = (now: number) =>
+    step({ type: "tick", captions: newCaptions(), now });
+  const show = (id: string, learner_answer?: string) => {
+    const answer = openScene(scenes, call, { id, learner_answer });
+    if (answer.board) step({ type: "board", board: answer.board, now: 0 });
+    return answer;
+  };
+  say("learner", "Hola", 1);
+  say("tutor", "Mira este círculo", 2);
   assert.match(show("s2", "elipse").text, /Show s1 and ask first/);
   assert.ok(show("s1").board);
   assert.match(show("s2", "elipse").text, /has not answered/);
-  progress.heard = 3;
+  // The learner spoke before the question was on screen: it was not asked yet.
+  step({ type: "interrupted" });
+  assert.match(show("s1").text, /interrupted/);
+  say("learner", "Espera, una cosa", 3);
+  assert.match(show("s2", "una cosa").text, /Show s1 and ask first/);
+  assert.ok(show("s1").board);
+  tick(1);
+  assert.match(show("s2", "una cosa").text, /has not answered/);
+  say("learner", "Una elipse", 5);
+  // The same words sent again are not another answer.
+  say("learner", "Una elipse", 5);
   assert.match(show("s2").text, /learner_answer/);
   assert.equal(show("s2", "una elipse").board?.title, "Elipse");
   // Going back to it needs no new answer.
   assert.ok(show("s2").board);
   assert.equal(show("s3").board?.joins, true);
+  // The recap gets what came on screen, and nothing still on its way.
+  assert.deepEqual(
+    seenBoards(call).map(({ title }) => title),
+    ["Círculo"],
+  );
+  tick(2);
+  assert.deepEqual(
+    seenBoards(call).map(({ title }) => title),
+    ["Círculo", "Elipse", "Elipse", "Fórmula"],
+  );
   assert.match(show("s9").text, /no such scene.*s1, s2, s3/);
 });

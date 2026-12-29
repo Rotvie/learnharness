@@ -721,6 +721,25 @@ describe("the plan before a call", () => {
 		assert.deepEqual(boards, [{ title: "Ciclo", markdown: "$$\nx\n$$", visual }, { title: "Fórmula", markdown: "$y$", visual }]);
 		assert.ok(!("scenes" in await (await one.GET(new Request("http://x"), context(start.id))).json()));
 	});
+	it("answers the first request at once, so the phone can offer to skip it", async () => {
+		const slow: VoicePlanner = ({ signal }) => new Promise((_, reject) => signal.addEventListener("abort", () => reject(new Error("stopped"))));
+		const asked = Date.now();
+		assert.deepEqual(await (await startVoiceSession(post({ topic: "ECC", lesson: "lesson-ffff" }), slow)).json(), { preparing: true });
+		assert.ok(Date.now() - asked < 5_000);
+		dropVoiceLesson("lesson-ffff");
+	});
+	it("takes the boards of the recap from the phone, which knows what was seen", async () => {
+		const seen = [{ title: "Ciclo", markdown: "", visual: { tool: "draw_flow", steps: ["a", "b"] } }];
+		const start = async () => (await (await startVoiceSession(post({ topic: "ECC" }))).json() as { id: string }).id;
+		const id = await start();
+		const response = await one.POST(post({ ended: true, boards: [...seen, { title: "Vacía" }, 3, { title: "x", visual: { tool: 1 } }] }), context(id));
+		assert.ok(!("shown" in await response.json()));
+		assert.deepEqual(voiceStore.get(id)!.shown, seen);
+		// Told after the recap was read, it still corrects it.
+		voiceStore.update(id, () => ({ status: "done", boards: [], shown: undefined }));
+		assert.deepEqual((await (await one.POST(post({ ended: true, boards: seen }), context(id))).json() as { boards: unknown }).boards, seen);
+		assert.equal((await (await one.POST(post({ ended: true, boards: "no" }), context(id))).json() as { boards: unknown[] }).boards.length, 1);
+	});
 	it("is not prepared when no minutes are left", async () => {
 		let asked = 0;
 		const planner: VoicePlanner = async () => { asked++; return written; };

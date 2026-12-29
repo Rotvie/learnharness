@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useReducer, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   FlatList,
@@ -35,7 +35,7 @@ import { VoiceBoardView } from "../../components/VoiceBoardView";
 import { reportPlane } from "../../lib/visual";
 import {
   catalogue,
-  newProgress,
+  INTERRUPTED,
   openScene,
   readScenes,
 } from "../../lib/lesson";
@@ -52,7 +52,10 @@ import {
   PAUSE_LIMIT,
   PAUSE_WARNING,
   readLanguage,
+  seenBoards,
+  shownIn,
   whileCalling,
+  type LiveEvent,
   type VoicePreparing,
   type VoiceStart,
 } from "../../lib/voice";
@@ -104,7 +107,14 @@ function LiveCall() {
   const { status } = useConversationStatus();
   const isSpeaking = useSteady(useConversationMode().isSpeaking);
   const { setMuted } = useConversationInput();
-  const [call, dispatch] = useReducer(liveCall, emptyCall);
+  const [call, setCall] = useState(emptyCall);
+  /** The tools answer at once, so they need the call as it is now, not as it
+   * was last drawn. */
+  const now = useRef(emptyCall);
+  const dispatch = useCallback((event: LiveEvent) => {
+    now.current = liveCall(now.current, event);
+    setCall(now.current);
+  }, []);
   const [title, setTitle] = useState(topic ?? "Voice");
   const [error, setError] = useState<string | null>(null);
   const [paused, setPaused] = useState(false);
@@ -119,6 +129,8 @@ function LiveCall() {
   const [waited, setWaited] = useState<number | null>(null);
   /** The learner chose not to wait for it. */
   const [hurried, setHurried] = useState(false);
+  /** The computer has the lesson in hand, so it can also be told to drop it. */
+  const [underway, setUnderway] = useState(false);
   const hurry = useRef({ chosen: false, now: () => {} });
   const startNow = () => {
     hurry.current.chosen = true;
@@ -143,11 +155,7 @@ function LiveCall() {
       80,
     );
     return () => clearInterval(timer);
-  }, [waiting, captions]);
-  const coming = useRef(call.coming);
-  useEffect(() => {
-    coming.current = call.coming;
-  }, [call.coming]);
+  }, [waiting, captions, dispatch]);
   const [pausedFor, setPausedFor] = useState(0);
   const { width, height } = useWindowDimensions();
   /** Room for the board, so a drawing is never cut. */
@@ -157,18 +165,20 @@ function LiveCall() {
   const leave = useCallback((id: string | null, conversationId?: string) => {
     if (left.current) return;
     left.current = true;
-    if (id && conversationId)
+    if (id && conversationId) {
+      shownIn.set(id, seenBoards(now.current));
       router.replace({
         pathname: "/voice/[id]",
         params: { id, conversationId },
       });
-    else if (router.canGoBack()) router.back();
+    } else if (router.canGoBack()) router.back();
     else router.replace("/");
   }, []);
 
   const begin = useCallback(async () => {
     setError(null);
     setPrepared(false);
+    setUnderway(false);
     const from = Date.now();
     const clockTimer = setInterval(
       () => setWaited(Math.floor((Date.now() - from) / 1000)),
@@ -198,10 +208,10 @@ function LiveCall() {
         start = await (hurry.current.chosen
           ? ask()
           : Promise.race([ask(), chosen]));
+        if ("preparing" in start) setUnderway(true);
       }
       if (left.current) return;
       const scenes = readScenes(start.scenes);
-      const progress = newProgress();
       const list = catalogue(scenes, language);
       session.current = start.id;
       setTitle(start.topic);
@@ -216,7 +226,7 @@ function LiveCall() {
         },
         clientTools: {
           show_scene: (input: Record<string, unknown>) => {
-            const { text, board } = openScene(scenes, progress, input);
+            const { text, board } = openScene(scenes, now.current, input);
             if (board) {
               dispatch({ type: "board", board, now: Date.now() });
               setBoard(null);
@@ -232,6 +242,7 @@ function LiveCall() {
                 const report =
                   tool === "draw_plane" ? reportPlane(input) : null;
                 if (report && !report.drawn) return report.text;
+                if (now.current.cut !== null) return INTERRUPTED;
                 dispatch({
                   type: "board",
                   board: boardOf(tool, input),
@@ -264,9 +275,9 @@ function LiveCall() {
         },
         onInterruption: () => {
           hush(captions, Date.now());
-          const missed = coming.current.map(({ title }) => title);
-          if (!missed.length) return;
+          const missed = now.current.coming.map(({ title }) => title);
           dispatch({ type: "interrupted" });
+          if (!missed.length) return;
           whileCalling(() =>
             sendContextualUpdate(
               language === "en"
@@ -277,7 +288,6 @@ function LiveCall() {
         },
         onMessage: ({ message, role, event_id }) => {
           spoken.current = true;
-          if (role === "user") progress.heard++;
           dispatch({
             type: "message",
             role: role === "user" ? "learner" : "tutor",
@@ -338,6 +348,7 @@ function LiveCall() {
     sendContextualUpdate,
     leave,
     captions,
+    dispatch,
   ]);
 
   useEffect(() => {
@@ -573,7 +584,7 @@ function LiveCall() {
                       <Text style={[ui.subtitle, styles.clock]}>
                         {clock(waited)}
                       </Text>
-                      {waited >= 5 && !hurried && (
+                      {underway && !hurried && (
                         <Pressable
                           accessibilityRole="button"
                           onPress={startNow}

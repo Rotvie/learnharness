@@ -58,6 +58,8 @@ export async function planVoiceCall(request: VoicePlanRequest, planner: VoicePla
 const LESSON_LIMIT_MS = 120_000;
 /** How long one request waits before telling the phone to ask again. */
 const LESSON_POLL_MS = 18_000;
+/** The first answer comes at once: from then on the phone can ask to start without it. */
+const LESSON_FIRST_MS = 1_500;
 /** A phone that stopped asking left: the work stops. A finished lesson stays a
  * while, for a call that could not connect. */
 const LEFT_MS = 45_000, KEEP_MS = 10 * 60_000;
@@ -76,7 +78,7 @@ export const dropVoiceLesson = (key: string): void => { const job = preparations
 
 /** The lesson the phone calls `key`, started by the first request that names it.
  * Null while it is still being written, or if it is no longer wanted. */
-export async function preparedVoiceLesson(key: string, request: Omit<VoicePlanRequest, "signal" | "scenes">, planner?: VoicePlanner, { limit = LESSON_LIMIT_MS, poll = LESSON_POLL_MS, left = LEFT_MS } = {}): Promise<VoiceLesson | null> {
+export async function preparedVoiceLesson(key: string, request: Omit<VoicePlanRequest, "signal" | "scenes">, planner?: VoicePlanner, { limit = LESSON_LIMIT_MS, poll = preparations.has(key) ? LESSON_POLL_MS : LESSON_FIRST_MS, left = LEFT_MS } = {}): Promise<VoiceLesson | null> {
 	const about = createHash("sha256").update(JSON.stringify([request.topic, request.brief, request.language])).digest("hex");
 	let job = preparations.get(key);
 	// The same name for another lesson: the older one is no longer wanted.

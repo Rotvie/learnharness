@@ -3,7 +3,13 @@
  * an answer hidden until its question was answered. */
 import { round } from "./construction";
 import { readVisual, reportPlane, type Point } from "./visual";
-import { boardOf, type VoiceBoardRequest, type VoiceLanguage } from "./voice";
+import {
+  boardOf,
+  timesSpoken,
+  type LiveCall,
+  type VoiceBoardRequest,
+  type VoiceLanguage,
+} from "./voice";
 
 export interface Scene {
   id: string;
@@ -15,14 +21,6 @@ export interface Scene {
   /** The scene whose question this one answers. */
   after: string;
 }
-/** What happened to the scenes during the call. */
-export interface Progress {
-  /** How many times the learner has spoken. */
-  heard: number;
-  /** For each scene shown, `heard` at that moment. */
-  shown: Map<string, number>;
-}
-export const newProgress = (): Progress => ({ heard: 0, shown: new Map() });
 
 const text = (value: unknown) => (typeof value === "string" ? value : "");
 const drawable = ({ tool, args }: Pick<Scene, "tool" | "args">) =>
@@ -130,12 +128,15 @@ export function catalogue(
   );
 }
 
-/** Answers show_scene. Without a board, the one in sight stays. */
+export const INTERRUPTED = "Not shown: the learner interrupted.";
+/** Answers show_scene. Without a board, the one in sight stays. Only what came
+ * on screen counts as shown: an interruption can drop a board asked for. */
 export function openScene(
   scenes: Scene[],
-  progress: Progress,
+  call: LiveCall,
   input: Record<string, unknown>,
 ): { text: string; board?: VoiceBoardRequest } {
+  if (call.cut !== null) return { text: INTERRUPTED };
   const scene = scenes.find(({ id }) => id === input.id);
   if (!scene)
     return {
@@ -145,23 +146,25 @@ export function openScene(
           : "Draw it yourself."
       }`,
     };
-  if (scene.after && !progress.shown.has(scene.id)) {
-    const asked = progress.shown.get(scene.after);
-    if (asked === undefined)
+  const seen = (id: string) => call.boards.find((board) => board.scene === id);
+  const coming = (id: string) => call.coming.some(({ scene }) => scene === id);
+  if (scene.after && !seen(scene.id) && !coming(scene.id)) {
+    const asked = seen(scene.after);
+    if (!asked && coming(scene.after))
+      return { text: "Not shown: the learner has not answered yet." };
+    if (!asked)
       return {
         text: `Not shown: it gives away the answer to ${scene.after}. Show ${scene.after} and ask first.`,
       };
-    if (progress.heard <= asked)
+    if (timesSpoken(call) <= (asked.answers ?? 0))
       return { text: "Not shown: the learner has not answered yet." };
     if (!text(input.learner_answer).trim())
       return {
         text: "Not shown: write in learner_answer what the learner answered.",
       };
   }
-  if (!progress.shown.has(scene.id))
-    progress.shown.set(scene.id, progress.heard);
   return {
     text: `On the board: ${text(scene.args.title)}. ${sight(scene)}`.trim(),
-    board: boardOf(scene.tool, scene.args),
+    board: { ...boardOf(scene.tool, scene.args), scene: scene.id },
   };
 }

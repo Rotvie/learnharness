@@ -16,7 +16,7 @@ import { useConnection } from "../../state/Connection";
 import { useDeleteVoice } from "../../state/useDeleteVoice";
 import { usePolling } from "../../state/usePolling";
 import { dayLabel } from "../../lib/session-state";
-import { clock, followUp, type VoiceSession } from "../../lib/voice";
+import { clock, followUp, shownIn, type VoiceSession } from "../../lib/voice";
 import { colors, ui } from "../../theme";
 
 /** What the learner explained, what is still open, and the whole conversation. */
@@ -58,12 +58,20 @@ export default function VoiceRecapScreen() {
   useEffect(() => {
     if (!conversationId || reported.current || status !== "connected") return;
     reported.current = true;
-    request("POST", path, { conversationId, ended: true })
-      .then(refresh)
+    const boards = shownIn.get(id);
+    request("POST", path, {
+      conversationId,
+      ended: true,
+      ...(boards ? { boards } : {}),
+    })
+      .then(() => {
+        shownIn.delete(id);
+        return refresh();
+      })
       .catch(() => {
         reported.current = false;
       });
-  }, [conversationId, status, request, path, refresh]);
+  }, [id, conversationId, status, request, path, refresh]);
 
   const send = async () => {
     if (!data?.chatId) return;

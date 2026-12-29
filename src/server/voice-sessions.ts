@@ -3,7 +3,7 @@
  * from the phone to ElevenLabs. The finished call is read back by its id, so a
  * phone that dies mid-call loses nothing. */
 import { createHash, randomUUID } from "node:crypto";
-import { readConversation, voiceAgentConfig, voiceBrief, voiceEarlier, voiceFollowUp, voiceVariables, VOICE_LANGUAGES, VOICE_TOPIC_LIMIT, type VoiceLanguage, type VoiceRecap, type VoiceRecord, type VoiceSummary } from "../core/voice.ts";
+import { readConversation, readShown, voiceAgentConfig, voiceBrief, voiceEarlier, voiceFollowUp, voiceVariables, VOICE_LANGUAGES, VOICE_TOPIC_LIMIT, type VoiceLanguage, type VoiceRecap, type VoiceRecord, type VoiceSummary } from "../core/voice.ts";
 import { voiceStore } from "../store/voice.ts";
 import { slotsConfigured } from "../core/settings.ts";
 import type { ChatInput } from "../core/input-events.ts";
@@ -245,7 +245,7 @@ function settle(record: VoiceRecord): Promise<VoiceRecord | null> {
 		}
 		const { settled, ...content } = result;
 		if (!settled) return voiceStore.get(record.id);
-		return voiceStore.update(record.id, () => ({ ...content, status: "done" }));
+		return voiceStore.update(record.id, ({ shown }) => ({ ...content, ...(shown ? { boards: shown } : {}), status: "done" }));
 	})().finally(() => reading.delete(record.id));
 	reading.set(record.id, run);
 	return run;
@@ -253,7 +253,7 @@ function settle(record: VoiceRecord): Promise<VoiceRecord | null> {
 const missing = () => new VoiceError("Voice session not found.", 404);
 const view = (record: VoiceRecord | null) => {
 	if (!record) throw missing();
-	const { version: _version, conversationId: _conversation, issuedId: _issued, plan: _plan, scenes: _scenes, ...rest } = record;
+	const { version: _version, conversationId: _conversation, issuedId: _issued, plan: _plan, scenes: _scenes, shown: _shown, ...rest } = record;
 	const chat = record.chatId ? getChat(record.chatId) : null;
 	// `busy` makes the reader poll faster while the recap is being written.
 	const recap: VoiceRecap = { ...rest, chat: chat && { id: chat.id, title: chat.title }, busy: record.status === "processing" };
@@ -266,18 +266,20 @@ export function getVoiceSession(id: string): Promise<Response> {
 		return view(await settle(record));
 	});
 }
-/** The phone reports two facts: the call's id once connected, and that it ended. */
+/** The phone reports three facts: the call's id once connected, that it ended, and what it showed. */
 export function updateVoiceSession(id: string, request: Request): Promise<Response> {
 	return respond(async () => {
 		if (!voiceStore.get(id)) throw missing();
-		const body = await request.json().catch(() => null) as { conversationId?: unknown; ended?: unknown } | null;
+		const body = await request.json().catch(() => null) as { conversationId?: unknown; ended?: unknown; boards?: unknown } | null;
 		const conversationId = body?.conversationId;
 		if (!body || (conversationId !== undefined && (typeof conversationId !== "string" || !/^[A-Za-z0-9_-]{1,128}$/.test(conversationId)))) throw new VoiceError("Expected the call id.", 400);
+		const shown = body.boards === undefined ? null : readShown(body.boards);
 		return view(voiceStore.update(id, record => {
 			if (conversationId && record.conversationId && conversationId !== record.conversationId) throw new VoiceError("This session already has a call.", 409);
 			return {
 				conversationId: typeof conversationId === "string" ? conversationId : record.conversationId,
 				status: body.ended === true && record.status === "active" ? "processing" : record.status,
+				...(shown ? { shown, ...(record.status === "done" ? { boards: shown } : {}) } : {}),
 			};
 		}));
 	});

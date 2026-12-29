@@ -26,7 +26,11 @@ export interface VoiceBoard {
 }
 /** What a tool asks for. A formula joins the drawing already there only if the
  * tutor says so: beside another example it would mislead. */
-export type VoiceBoardRequest = VoiceBoard & { joins?: boolean };
+export type VoiceBoardRequest = VoiceBoard & {
+  joins?: boolean;
+  /** The prepared scene it shows. */
+  scene?: string;
+};
 export interface VoiceSummary {
   id: string;
   topic: string;
@@ -104,6 +108,9 @@ type LiveTurn = VoiceTurn & {
  * appeared: the words before it were about something else. */
 export type LiveBoard = VoiceBoard & {
   since: { event: number; at: number; letters: number; asked: number };
+  scene?: string;
+  /** How many times the learner had spoken when it came on screen. */
+  answers?: number;
 };
 export interface LiveCall {
   turns: LiveTurn[];
@@ -111,8 +118,29 @@ export interface LiveCall {
   boards: LiveBoard[];
   /** Asked for already, for words the voice has not got to. */
   coming: LiveBoard[];
+  /** The learner spoke over this reply, and nothing newer was said yet: what it
+   * still asks for came too late. */
+  cut: number | null;
 }
-export const emptyCall: LiveCall = { turns: [], boards: [], coming: [] };
+export const emptyCall: LiveCall = {
+  turns: [],
+  boards: [],
+  coming: [],
+  cut: null,
+};
+export const timesSpoken = ({ turns }: LiveCall) =>
+  turns.filter(({ role }) => role === "learner").length;
+const lastReply = ({ turns }: LiveCall) =>
+  turns.findLast(({ role }) => role === "tutor");
+/** The boards the learner saw, for the recap: some were asked for and dropped. */
+export const seenBoards = ({ boards }: LiveCall): VoiceBoard[] =>
+  boards.map(({ title, markdown, visual }) => ({
+    title,
+    markdown,
+    ...(visual ? { visual } : {}),
+  }));
+/** What each finished call showed, until the computer has it. */
+export const shownIn = new Map<string, VoiceBoard[]>();
 export type LiveEvent =
   | { type: "message"; role: VoiceTurn["role"]; text: string; event: number }
   /** The next few words of a reply, as the tutor writes them. */
@@ -135,14 +163,20 @@ export function liveCall(state: LiveCall, action: LiveEvent): LiveCall {
     return due
       ? {
           ...state,
-          boards: [...state.boards, ...state.coming.slice(0, due)],
+          boards: [
+            ...state.boards,
+            ...state.coming
+              .slice(0, due)
+              .map((board) => ({ ...board, answers: timesSpoken(state) })),
+          ],
           coming: state.coming.slice(due),
         }
       : state;
   }
   if (action.type === "interrupted")
-    return state.coming.length ? { ...state, coming: [] } : state;
+    return { ...state, coming: [], cut: lastReply(state)?.event ?? -1 };
   if (action.type === "board") {
+    if (state.cut !== null) return state;
     const markdown = action.board.markdown.trim().slice(0, 4000);
     // A drawing nobody can read leaves its formula, or nothing.
     const visual = action.board.joins
@@ -151,7 +185,9 @@ export function liveCall(state: LiveCall, action: LiveEvent): LiveCall {
         ? action.board.visual
         : null;
     if (!markdown && !visual) return state;
-    const reply = state.turns.findLast(({ role }) => role === "tutor");
+    // After the learner's words it opens the next reply: nothing to wait for.
+    const reply =
+      state.turns.at(-1)?.role === "tutor" ? state.turns.at(-1) : undefined;
     return {
       ...state,
       coming: [
@@ -160,6 +196,7 @@ export function liveCall(state: LiveCall, action: LiveEvent): LiveCall {
           title: action.board.title.trim().slice(0, 120),
           markdown,
           ...(visual ? { visual } : {}),
+          ...(action.board.scene ? { scene: action.board.scene } : {}),
           since: {
             event: reply?.event ?? -1,
             at: reply?.text.length ?? 0,
@@ -170,6 +207,14 @@ export function liveCall(state: LiveCall, action: LiveEvent): LiveCall {
       ],
     };
   }
+  // Someone said something new: the reply that was cut is behind.
+  if (
+    state.cut !== null &&
+    action.type !== "correction" &&
+    ((action.type === "message" && action.role === "learner") ||
+      action.event > state.cut)
+  )
+    return liveCall({ ...state, cut: null }, action);
   if (action.type === "part") {
     const known = state.turns.findLast(
       (turn) => turn.role === "tutor" && turn.event === action.event,
