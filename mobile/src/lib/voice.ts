@@ -86,9 +86,12 @@ type LiveTurn = VoiceTurn & {
   /** The reply as received, marks included, while it is still arriving. */
   raw?: string;
 };
+/** A board of the call going on, and how far the reply had come when it
+ * appeared: the words before it were about something else. */
+export type LiveBoard = VoiceBoard & { since: { event: number; at: number } };
 export interface LiveCall {
   turns: LiveTurn[];
-  boards: VoiceBoard[];
+  boards: LiveBoard[];
 }
 export const emptyCall: LiveCall = { turns: [], boards: [] };
 export type LiveEvent =
@@ -105,6 +108,7 @@ export function liveCall(state: LiveCall, action: LiveEvent): LiveCall {
     // A drawing nobody can read leaves its formula, or nothing.
     const visual = readVisual(action.board.visual) ? action.board.visual : null;
     if (!markdown && !visual) return state;
+    const reply = state.turns.findLast(({ role }) => role === "tutor");
     return {
       ...state,
       boards: [
@@ -113,6 +117,7 @@ export function liveCall(state: LiveCall, action: LiveEvent): LiveCall {
           title: action.board.title.trim().slice(0, 120),
           markdown,
           ...(visual ? { visual } : {}),
+          since: { event: reply?.event ?? -1, at: reply?.text.length ?? 0 },
         },
       ],
     };
@@ -146,15 +151,26 @@ export function liveCall(state: LiveCall, action: LiveEvent): LiveCall {
       const at = original ? whole.lastIndexOf(original) : -1;
       return at > 0 ? `${whole.slice(0, at)}${text}`.trim() : text;
     };
+    const turns = state.turns
+      .map((turn) =>
+        turn.role === "tutor" && turn.event === action.event
+          ? { role: turn.role, event: turn.event, text: heard(turn.text) }
+          : turn,
+      )
+      .filter((turn) => turn.text);
+    const length =
+      turns.findLast(
+        ({ role, event }) => role === "tutor" && event === action.event,
+      )?.text.length ?? 0;
     return {
       ...state,
-      turns: state.turns
-        .map((turn) =>
-          turn.role === "tutor" && turn.event === action.event
-            ? { role: turn.role, event: turn.event, text: heard(turn.text) }
-            : turn,
-        )
-        .filter((turn) => turn.text),
+      turns,
+      // A shorter reply: what comes after it is still after the board.
+      boards: state.boards.map((board) =>
+        board.since.event === action.event && board.since.at > length
+          ? { ...board, since: { ...board.since, at: length } }
+          : board,
+      ),
     };
   }
   // The same reply can be sent again, whole or in the pieces a drawing cut it

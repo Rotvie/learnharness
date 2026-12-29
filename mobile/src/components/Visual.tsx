@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { AccessibilityInfo, Easing, Text, View } from "react-native";
 import Svg, {
   Circle,
@@ -66,17 +66,83 @@ function useDrawing(animate: boolean): number {
   return progress;
 }
 
+const FOCUS_MS = 220;
+/** The rest of the drawing steps back but can still be read. */
+const BACK = 0.6;
+interface Light {
+  /** 0 → 1 as this figure is pointed at. */
+  lit: number;
+  /** How much of its ink it keeps while another one is. */
+  ink: number;
+}
+/** Passes the light from one figure to the next, at once with Reduce Motion. */
+function useLights(count: number, focus: number[]): Light[] {
+  const target = focus.join();
+  const [levels, setLevels] = useState<Light[]>([]);
+  const now = useRef(levels);
+  useEffect(() => {
+    const on = new Set(target ? target.split(",").map(Number) : []);
+    const to = Array.from(
+      { length: count },
+      (_, index): Light => ({
+        lit: on.has(index) ? 1 : 0,
+        ink: on.size && !on.has(index) ? 1 - BACK : 1,
+      }),
+    );
+    const from = to.map((_, index) => now.current[index] ?? { lit: 0, ink: 1 });
+    if (
+      from.every(({ lit, ink }, at) => lit === to[at].lit && ink === to[at].ink)
+    )
+      return;
+    let frame = 0;
+    let stopped = false;
+    const show = (part: number) => {
+      now.current = to.map((end, index) => ({
+        lit: from[index].lit + (end.lit - from[index].lit) * part,
+        ink: from[index].ink + (end.ink - from[index].ink) * part,
+      }));
+      setLevels(now.current);
+    };
+    void AccessibilityInfo.isReduceMotionEnabled().then((reduced) => {
+      if (stopped) return;
+      if (reduced) {
+        show(1);
+        return;
+      }
+      const start = Date.now();
+      const step = () => {
+        const part = Math.min(1, (Date.now() - start) / FOCUS_MS);
+        show(part);
+        if (part < 1) frame = requestAnimationFrame(step);
+      };
+      step();
+    });
+    return () => {
+      stopped = true;
+      cancelAnimationFrame(frame);
+    };
+  }, [count, target]);
+  return Array.from(
+    { length: count },
+    (_, index) => levels[index] ?? { lit: 0, ink: 1 },
+  );
+}
+const NOTHING: number[] = [];
+
 export const VisualView = memo(function VisualView({
   visual,
   animate = false,
   maxHeight = 340,
   background = colors.background,
+  focus = NOTHING,
 }: {
   visual: Visual;
   animate?: boolean;
   maxHeight?: number;
   /** What it is drawn on: labels over a line cover it with this. */
   background?: string;
+  /** The figures being talked about, by their index. */
+  focus?: number[];
 }) {
   const [width, setWidth] = useState(0);
   return (
@@ -92,9 +158,15 @@ export const VisualView = memo(function VisualView({
             width={width}
             maxHeight={maxHeight}
             animate={animate}
+            focus={focus}
           />
         ) : visual.kind === "bars" ? (
-          <BarsView bars={visual} width={width} animate={animate} />
+          <BarsView
+            bars={visual}
+            width={width}
+            animate={animate}
+            focus={focus}
+          />
         ) : (
           <FlowView
             background={background}
@@ -102,6 +174,7 @@ export const VisualView = memo(function VisualView({
             width={width}
             maxHeight={maxHeight}
             animate={animate}
+            focus={focus}
           />
         ))}
     </View>
@@ -257,7 +330,9 @@ function PlaneView({
   maxHeight,
   animate,
   background,
+  focus,
 }: {
+  focus: number[];
   background: string;
   plane: Plane;
   width: number;
@@ -265,6 +340,7 @@ function PlaneView({
   animate: boolean;
 }) {
   const progress = useDrawing(animate);
+  const lights = useLights(plane.shapes.length, focus);
   const scene = useMemo(() => {
     let { x, y } = plane;
     let height = Math.min(maxHeight, width * 0.72);
@@ -402,6 +478,8 @@ function PlaneView({
   const words = Math.max(0, (progress - 0.6) / 0.4);
   /** Figures that were already there do not come in again. */
   const entering = (index: number) => (plane.kept[index] ? 1 : drawing);
+  /** Figures that fade in keep fading while they are lit or step back. */
+  const shown = (index: number) => entering(index) * lights[index].ink;
   const marks = plane.equal
     ? { x: [], y: [] }
     : { x: ticks(scene.x), y: ticks(scene.y, 3) };
@@ -450,7 +528,7 @@ function PlaneView({
                     key={index}
                     d={path}
                     fill={ink}
-                    opacity={0.22 * entering(index)}
+                    opacity={(0.22 + 0.2 * lights[index].lit) * shown(index)}
                   />
                 );
               if (shape.kind === "curve")
@@ -462,7 +540,8 @@ function PlaneView({
                     <Path
                       d={path}
                       stroke={ink}
-                      strokeWidth={2.5}
+                      opacity={lights[index].ink}
+                      strokeWidth={2.5 + 2 * lights[index].lit}
                       strokeLinejoin="round"
                       strokeLinecap="round"
                       strokeDasharray={dash}
@@ -472,30 +551,37 @@ function PlaneView({
                 );
               if (shape.kind === "point")
                 return (
-                  <Circle
-                    key={index}
-                    cx={points[0].x}
-                    cy={points[0].y}
-                    r={5.5}
-                    fill={ink}
-                    stroke={background}
-                    strokeWidth={2}
-                    opacity={entering(index)}
-                  />
+                  <G key={index} opacity={shown(index)}>
+                    <Circle
+                      cx={points[0].x}
+                      cy={points[0].y}
+                      r={5.5 + 8 * lights[index].lit}
+                      fill={ink}
+                      opacity={0.3 * lights[index].lit}
+                    />
+                    <Circle
+                      cx={points[0].x}
+                      cy={points[0].y}
+                      r={5.5 + 1.5 * lights[index].lit}
+                      fill={ink}
+                      stroke={background}
+                      strokeWidth={2}
+                    />
+                  </G>
                 );
               if (shape.kind === "cloud") {
                 if (!feet || !shape.onto || !center)
                   return (
                     <Path
                       key={index}
-                      d={dots(points, 3)}
+                      d={dots(points, 3 + lights[index].lit)}
                       fill={ink}
-                      opacity={0.85 * entering(index)}
+                      opacity={0.85 * shown(index)}
                     />
                   );
                 const reach = width + height;
                 return (
-                  <G key={index}>
+                  <G key={index} opacity={lights[index].ink}>
                     <Line
                       x1={center.x - shape.onto.x * reach}
                       y1={center.y + shape.onto.y * reach}
@@ -533,7 +619,7 @@ function PlaneView({
                             plane.kept[index] ? 1 : landing,
                           ),
                         ),
-                        3,
+                        3 + lights[index].lit,
                       )}
                       fill={ink}
                       opacity={entering(index)}
@@ -545,20 +631,26 @@ function PlaneView({
               const to = between(from, end, Math.max(0.02, entering(index)));
               const long = Math.hypot(end.x - from.x, end.y - from.y);
               return (
-                <G key={index}>
+                <G key={index} opacity={lights[index].ink}>
                   <Line
                     x1={from.x}
                     y1={from.y}
                     x2={to.x}
                     y2={to.y}
                     stroke={ink}
-                    strokeWidth={shape.kind === "arrow" ? 3 : 2}
+                    strokeWidth={
+                      (shape.kind === "arrow" ? 3 : 2) + 2 * lights[index].lit
+                    }
                     strokeLinecap="round"
                     strokeDasharray={dash}
                   />
                   {shape.kind === "arrow" && (
                     <Path
-                      d={arrowHead(from, to, Math.min(13, long * 0.4))}
+                      d={arrowHead(
+                        from,
+                        to,
+                        Math.min(13, long * 0.4) + 3 * lights[index].lit,
+                      )}
                       fill={ink}
                     />
                   )}
@@ -577,7 +669,7 @@ function PlaneView({
                   left: box.x,
                   top: box.y,
                   maxWidth: width * 0.6,
-                  opacity: plane.kept[index] ? 1 : words,
+                  opacity: (plane.kept[index] ? 1 : words) * lights[index].ink,
                 }}
               >
                 <Label
@@ -734,12 +826,15 @@ function BarsView({
   bars,
   width,
   animate,
+  focus,
 }: {
+  focus: number[];
   bars: Bars;
   width: number;
   animate: boolean;
 }) {
   const progress = useDrawing(animate);
+  const lights = useLights(bars.items.length, focus);
   const range = bars.high - bars.low || 1;
   const zero = (-bars.low / range) * width;
   const compared = bars.items.some(({ before }) => before !== null);
@@ -764,6 +859,7 @@ function BarsView({
       {bars.items.map((item, index) => (
         <View
           key={index}
+          style={{ opacity: lights[index].ink }}
           accessible
           accessibilityLabel={`${plain(item.label)}: ${
             item.before === null ? "" : `${shortNumber(item.before)}, now `
@@ -815,7 +911,9 @@ function FlowView({
   maxHeight,
   animate,
   background,
+  focus,
 }: {
+  focus: number[];
   background: string;
   flow: Flow;
   width: number;
@@ -823,6 +921,7 @@ function FlowView({
   animate: boolean;
 }) {
   const progress = useDrawing(animate);
+  const lights = useLights(flow.steps.length, focus);
   const inner = Math.min(width, 520);
   const layout = useMemo(
     () => layoutFlow(flow, inner, maxHeight),
@@ -888,9 +987,9 @@ function FlowView({
             paddingHorizontal: 8,
             borderRadius: 12,
             borderWidth: 1,
-            borderColor: colors.border,
+            borderColor: lights[index].lit > 0.5 ? plot.main : colors.border,
             backgroundColor: colors.surface,
-            opacity: shown(index),
+            opacity: shown(index) * lights[index].ink,
           }}
         >
           {flow.steps[index].includes("$") ? (

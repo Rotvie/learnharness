@@ -138,6 +138,16 @@ test("a drawing keeps its formula, and a broken one leaves only that", () => {
   });
   assert.equal(call.boards.length, 2);
 });
+test("a board knows how far the reply had come when it appeared", () => {
+  const board = boardOf("draw_flow", { title: "Ciclo", steps: ["a", "b"] });
+  const first = liveCall(emptyCall, { type: "board", board });
+  assert.deepEqual(first.boards[0].since, { event: -1, at: 0 });
+  const spoken = say(first, "tutor", "Es un ciclo.", 3);
+  const second = liveCall(spoken, { type: "board", board });
+  assert.deepEqual(second.boards[1].since, { event: 3, at: 12 });
+  const cut = liveCall(second, { type: "correction", text: "Es", event: 3 });
+  assert.deepEqual(cut.boards[1].since, { event: 3, at: 2 });
+});
 test("an interruption after a drawing keeps what was said before it", () => {
   let call = say(emptyCall, "tutor", "Es un ciclo.", 3);
   call = say(call, "tutor", "Fíjate en la flecha que baja.", 3);
@@ -160,7 +170,10 @@ test("only an older computer's own refusal asks for an update", () => {
 test("deleted content stays off the screen after a later timeout", () => {
   const timeout = new Error("The computer took too long to respond.");
   assert.equal(keptAfter(timeout, "recap"), "recap");
-  const gone = keptAfter(new RpcError("Voice session not found.", 404), "recap");
+  const gone = keptAfter(
+    new RpcError("Voice session not found.", 404),
+    "recap",
+  );
   assert.equal(gone, null);
   assert.equal(keptAfter(timeout, gone), null);
 });
