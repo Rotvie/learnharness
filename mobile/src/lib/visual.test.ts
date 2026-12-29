@@ -4,6 +4,7 @@ import {
   boxEdge,
   layoutFlow,
   readVisual,
+  reportPlane,
   standardCloud,
   ticks,
   type Flow,
@@ -114,4 +115,72 @@ test("arrows start at the edge of a box, and ticks are round", () => {
   const box = { x: 0, y: 0, width: 100, height: 40 };
   assert.deepEqual(boxEdge(box, { x: 0, y: 200 }), { x: 0, y: 20 });
   assert.deepEqual(ticks([-3, 3], 3), [-2, 0, 2]);
+});
+
+test("circles and vectors keep their shape, and functions fill the space", () => {
+  const circle = { kind: "curve", formula: "sqrt(1-x^2)", mirror: true };
+  const arrow = (x2: number, y2: number, x = 0, y = 0) => ({
+    kind: "arrow",
+    x,
+    y,
+    x2,
+    y2,
+  });
+  const equal = (shapes: unknown[], more = {}) => plane(shapes, more)!.equal;
+  const wide = { x_from: -3, x_to: 3 };
+  assert.ok(equal([circle], wide));
+  assert.ok(equal([circle, arrow(2.828, 0), arrow(0, -1.414)], wide));
+  assert.ok(
+    equal(
+      [
+        { kind: "curve", formula: "sqrt(2-x^2/4)" },
+        { kind: "curve", formula: "-sqrt(2-x^2/4)" },
+      ],
+      wide,
+    ),
+  );
+  assert.ok(equal([{ kind: "curve", formula: "x/2" }, arrow(2, 1)], wide));
+  for (const shapes of [
+    [
+      { kind: "curve", formula: "sqrt(x^3-2*x+3)", mirror: true, name: "E" },
+      { kind: "point", on: "E", x: -1, label: "P" },
+      { kind: "point", on: "E", x: 1, label: "Q" },
+      { kind: "line", through: ["P", "Q"] },
+    ],
+    [{ kind: "curve", formula: "(x-1)^2" }, arrow(1, 1, 3, 4)],
+    [{ kind: "curve", formula: "exp(-x^2/2)" }],
+    [
+      { kind: "curve", formula: "x^2" },
+      { kind: "point", x: 1, y: 1 },
+    ],
+    [
+      { kind: "curve", formula: "2*x+1" },
+      { kind: "point", x: 1, y: 3 },
+    ],
+    [{ kind: "curve", formula: "50*x" }, arrow(1, 50)],
+  ])
+    assert.ok(!equal(shapes, wide), JSON.stringify(shapes));
+});
+test("the tutor is told whether angles can be trusted", () => {
+  const curve = (formula: string, mirror = false) =>
+    reportPlane({ shapes: [{ kind: "curve", formula, mirror }] }).text;
+  assert.match(curve("sqrt(1-x^2)", true), /look true/);
+  assert.match(curve("x^2"), /different scales/);
+});
+
+test("the image of the circle has the matrix's own size and is drawn true", () => {
+  const image = (matrix: unknown) => plane([{ kind: "image", matrix }]);
+  const drawn = image([2, 2, -1, 1])!;
+  assert.ok(drawn.equal);
+  const [shape] = drawn.shapes;
+  assert.ok(shape.kind === "image");
+  const sizes = shape.points.map(({ x, y }) => Math.hypot(x, y));
+  close(Math.max(...sizes), 2 * Math.SQRT2);
+  close(Math.min(...sizes), Math.SQRT2);
+  const flat = image([
+    [3, 0],
+    [0, 0],
+  ])!.shapes[0];
+  assert.ok(flat.kind === "image" && flat.points.every(({ y }) => y === 0));
+  assert.equal(image([1, 2, 3]), null);
 });

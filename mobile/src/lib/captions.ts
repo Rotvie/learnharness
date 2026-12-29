@@ -92,6 +92,26 @@ export function lettersSaid(
   return count;
 }
 
+/** A drawing comes a moment before its words. */
+const LEAD_LETTERS = 5;
+/** Text arrives before its sound; without sound by then, there is no timing. */
+const NO_TIMING_MS = 1500;
+/** Whether the voice got to a place of the reply, after `letters` letters. The
+ * reply is written much faster than it is said. `asked`: when it was written. */
+export function voiceReached(
+  captions: Captions,
+  { event, letters, asked }: { event: number; letters: number; asked: number },
+  now: number,
+): boolean {
+  if (letters <= LEAD_LETTERS) return true;
+  const speech = captions.speeches.get(event);
+  if (!speech) return now - asked > NO_TIMING_MS;
+  return (
+    speech.end < now - NO_TIMING_MS ||
+    lettersSaid(captions, event, now)! >= letters - LEAD_LETTERS
+  );
+}
+
 /** Where in the text its first `letters` letters end, at a word's end: a word
  * lights up as it starts. */
 export function spokenUntil(text: string, letters: number): number {

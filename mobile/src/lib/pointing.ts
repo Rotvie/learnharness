@@ -87,7 +87,8 @@ const ANY = /^(?:una?|unos|unas|an?|any|cualquier|cada|every|each)$/;
 const KINDS: [Shape["kind"][], RegExp][] = [
   [["arrow"], /^(?:flecha|vector|arrow)(?:e?s)?$/],
   [["line", "segment"], /^(?:rectas?|lineas?|segmentos?|lines?|segments?)$/],
-  [["curve"], /^(?:curvas?|parabolas?|curves?)$/],
+  [["curve", "image"], /^(?:curvas?|parabolas?|curves?)$/],
+  [["image", "curve"], /^(?:elipses?|circulos?|ellipses?|circles?)$/],
   [["area"], /^(?:areas?|regiones|region|regions?)$/],
   [["point"], /^(?:puntos?|points?|dots?)$/],
   [["cloud"], /^(?:nubes?|clouds?)$/],

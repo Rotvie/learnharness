@@ -44,8 +44,19 @@ keeps the API key, owns one agent per language and mints one call token at a tim
   topic and session the new one takes, and the variables carry what was explained,
   what is open and how it ended, up to five conversations back. The new record
   keeps it as `continues`.
-- `POST /api/mobile/voice/:id`, body `{conversationId?,ended?}`: the phone reports
-  the call's id once connected, and its end.
+  With `lesson`, a name the phone makes up, the desktop first prepares the
+  lesson: its plan and up to eight boards (`scenes`), written by the strong
+  model in about a minute. Until it is ready the answer is `{preparing:true}`,
+  and the phone repeats the request; the first answer takes under two seconds,
+  and from then on `skip:true` starts without it. The desktop
+  stops the work two minutes after it began, or 45 seconds after the phone last
+  asked, and keeps a finished lesson for ten minutes in case the call does not
+  connect. 402 when no ElevenLabs minutes are left, before any wait. Without
+  `lesson`, `plan:true` waits up to 25 seconds for a plan alone.
+- `POST /api/mobile/voice/:id`, body `{conversationId?,ended?,boards?}`: the phone
+  reports the call's id once connected, then its end with the boards that came on
+  screen. Without `boards`, the recap takes them from the tools the tutor called,
+  which include some an interruption dropped.
 - `GET /api/mobile/voice/:id` → the record: `status` (`active`, `processing`,
   `done` or `lost`), `turns`, `boards`, `understood`, `unclear`, `busy`, and
   `language`, missing in records older than the choice (Spanish).
@@ -57,11 +68,18 @@ keeps the API key, owns one agent per language and mints one call token at a tim
   its recap is being sent to a session. The linked session and later
   conversations stay. Repeating it succeeds.
 
-During the call the tutor fills a board through four client tools:
-`show_on_screen` (Markdown and LaTeX), `draw_plane`, `draw_bars` and
-`draw_flow`. A saved board is `{title,markdown,visual?}`, where `visual` holds
+During the call the tutor shows the prepared boards by their id with
+`show_scene`. The phone leaves out the ones it cannot draw, tells the tutor what
+each of the others shows (`mobile/src/lib/lesson.ts`), and refuses one that
+answers a question until the learner has spoken and the tutor says what they
+answered. For anything else the tutor fills the board itself: `show_on_screen`
+(Markdown and LaTeX, with or without the drawing already there), `draw_plane`,
+`draw_bars` and `draw_flow`. A saved board is `{title,markdown,visual?}`, where `visual` holds
 the tool's name and arguments. The phone reads those defensively
 (`mobile/src/lib/visual.ts`): function formulas are parsed, never evaluated.
+
+The tutor asks for a board well before its voice gets there, so the phone holds
+it until then, and drops the ones still held when the learner interrupts.
 
 While the tutor speaks, the phone lights the figure being named, in step with
 the voice's own timing. The names come from the drawing: a label, or a kind with

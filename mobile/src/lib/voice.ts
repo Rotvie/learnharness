@@ -1,5 +1,6 @@
 /** The live call as the phone sees it. The saved record, read back from
  * ElevenLabs by the computer, replaces it once the call ends. */
+import { letterCount, voiceReached, type Captions } from "./captions";
 import { RpcError } from "./transport";
 import { readVisual } from "./visual";
 
@@ -23,6 +24,13 @@ export interface VoiceBoard {
   /** A drawing as the tutor asked for it; `readVisual` makes sense of it. */
   visual?: unknown;
 }
+/** What a tool asks for. A formula joins the drawing already there only if the
+ * tutor says so: beside another example it would mislead. */
+export type VoiceBoardRequest = VoiceBoard & {
+  joins?: boolean;
+  /** The prepared scene it shows. */
+  scene?: string;
+};
 export interface VoiceSummary {
   id: string;
   topic: string;
@@ -50,6 +58,12 @@ export interface VoiceStart {
   topic: string;
   token: string;
   variables: Record<string, string>;
+  /** The boards prepared for this call; `readScenes` makes sense of them. */
+  scenes?: unknown;
+}
+/** The lesson is still being prepared: the same request again gets it. */
+export interface VoicePreparing {
+  preparing: true;
 }
 
 /** Expression marks such as [warm] steer the voice and are not words. Two pieces
@@ -65,10 +79,14 @@ export const DRAWINGS = ["draw_plane", "draw_bars", "draw_flow"] as const;
 export function boardOf(
   tool: string,
   input: Record<string, unknown>,
-): VoiceBoard {
+): VoiceBoardRequest {
   const text = (value: unknown) => (typeof value === "string" ? value : "");
   if (tool === "show_on_screen")
-    return { title: text(input.title), markdown: text(input.markdown) };
+    return {
+      title: text(input.title),
+      markdown: text(input.markdown),
+      joins: input.with_drawing === true,
+    };
   const { title, latex, ...rest } = input;
   const tex = text(latex)
     .trim()
@@ -88,40 +106,139 @@ type LiveTurn = VoiceTurn & {
 };
 /** A board of the call going on, and how far the reply had come when it
  * appeared: the words before it were about something else. */
-export type LiveBoard = VoiceBoard & { since: { event: number; at: number } };
+export type LiveBoard = VoiceBoard & {
+  since: { event: number; at: number; letters: number; asked: number };
+  scene?: string;
+  /** How many times the learner had spoken when it came on screen. */
+  answers?: number;
+};
 export interface LiveCall {
   turns: LiveTurn[];
+  /** On screen now or before. */
   boards: LiveBoard[];
+  /** Asked for already, for words the voice has not got to. */
+  coming: LiveBoard[];
+  /** The last reply the learner spoke over: what it still asks for comes too
+   * late, however late that is. */
+  cut: number | null;
+  /** The tutor said nothing since then. */
+  hushed: boolean;
 }
-export const emptyCall: LiveCall = { turns: [], boards: [] };
+export const emptyCall: LiveCall = {
+  turns: [],
+  boards: [],
+  coming: [],
+  cut: null,
+  hushed: false,
+};
+export const timesSpoken = ({ turns }: LiveCall) =>
+  turns.filter(({ role }) => role === "learner").length;
+const lastReply = ({ turns }: LiveCall) =>
+  turns.findLast(({ role }) => role === "tutor");
+/** The boards the learner saw, for the recap: some were asked for and dropped. */
+export const seenBoards = ({ boards }: LiveCall): VoiceBoard[] =>
+  boards.map(({ title, markdown, visual }) => ({
+    title,
+    markdown,
+    ...(visual ? { visual } : {}),
+  }));
+/** What each finished call showed, until the computer has it. */
+export const shownIn = new Map<string, VoiceBoard[]>();
+/** Whether a tool belongs to a reply the learner already spoke over. An id that
+ * names no reply says nothing: only the silence after the interruption holds it,
+ * or one interruption could keep the board empty for the rest of the call. */
+export function tooLate(
+  { turns, cut, hushed }: LiveCall,
+  event?: number,
+): boolean {
+  if (cut === null || (event !== undefined && event > cut)) return false;
+  return (
+    hushed ||
+    turns.some((turn) => turn.role === "tutor" && turn.event === event)
+  );
+}
 export type LiveEvent =
   | { type: "message"; role: VoiceTurn["role"]; text: string; event: number }
   /** The next few words of a reply, as the tutor writes them. */
   | { type: "part"; text: string; event: number }
   /** The learner interrupted: only this much of the reply was heard. */
   | { type: "correction"; text: string; original?: string; event: number }
-  | { type: "board"; board: VoiceBoard };
+  /** `event`: the reply that asks for it. */
+  | { type: "board"; board: VoiceBoardRequest; now?: number; event?: number }
+  /** Time went on: some boards may be due. */
+  | { type: "tick"; captions: Captions; now: number }
+  /** The learner spoke over the tutor: what was coming will not be explained. */
+  | { type: "interrupted" };
 
 export function liveCall(state: LiveCall, action: LiveEvent): LiveCall {
-  if (action.type === "board") {
-    const markdown = action.board.markdown.trim().slice(0, 4000);
-    // A drawing nobody can read leaves its formula, or nothing.
-    const visual = readVisual(action.board.visual) ? action.board.visual : null;
-    if (!markdown && !visual) return state;
-    const reply = state.turns.findLast(({ role }) => role === "tutor");
+  if (action.type === "tick") {
+    // In order: one that is not due holds the ones after it.
+    const held = state.coming.findIndex(
+      ({ since }) => !voiceReached(action.captions, since, action.now),
+    );
+    const due = held < 0 ? state.coming.length : held;
+    return due
+      ? {
+          ...state,
+          boards: [
+            ...state.boards,
+            ...state.coming
+              .slice(0, due)
+              .map((board) => ({ ...board, answers: timesSpoken(state) })),
+          ],
+          coming: state.coming.slice(due),
+        }
+      : state;
+  }
+  if (action.type === "interrupted")
     return {
       ...state,
-      boards: [
-        ...state.boards,
+      coming: [],
+      cut: lastReply(state)?.event ?? -1,
+      hushed: true,
+    };
+  if (action.type === "board") {
+    if (tooLate(state, action.event)) return state;
+    const markdown = action.board.markdown.trim().slice(0, 4000);
+    // A drawing nobody can read leaves its formula, or nothing.
+    const visual = action.board.joins
+      ? (state.coming.at(-1) ?? state.boards.at(-1))?.visual
+      : readVisual(action.board.visual)
+        ? action.board.visual
+        : null;
+    if (!markdown && !visual) return state;
+    // After the learner's words it opens the next reply: nothing to wait for.
+    const reply =
+      state.turns.at(-1)?.role === "tutor" ? state.turns.at(-1) : undefined;
+    return {
+      ...state,
+      hushed: false,
+      coming: [
+        ...state.coming,
         {
           title: action.board.title.trim().slice(0, 120),
           markdown,
           ...(visual ? { visual } : {}),
-          since: { event: reply?.event ?? -1, at: reply?.text.length ?? 0 },
+          ...(action.board.scene ? { scene: action.board.scene } : {}),
+          since: {
+            event: reply?.event ?? -1,
+            at: reply?.text.length ?? 0,
+            letters: letterCount(reply?.text ?? ""),
+            asked: action.now ?? 0,
+          },
         },
       ],
     };
   }
+  // The tutor speaks again. The learner's own words are not enough, since a tool
+  // of the reply that was cut can still follow them.
+  if (
+    state.hushed &&
+    (action.type === "part" ||
+      (action.type === "message" && action.role === "tutor")) &&
+    action.event > (state.cut ?? -1)
+  )
+    return liveCall({ ...state, hushed: false }, action);
   if (action.type === "part") {
     const known = state.turns.findLast(
       (turn) => turn.role === "tutor" && turn.event === action.event,

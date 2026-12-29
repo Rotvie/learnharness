@@ -28,6 +28,8 @@ export type Shape = {
   /** Goes on past both points, to the end of the drawing. */
   | { kind: "line"; from: Point; to: Point }
   | { kind: "point"; at: Point }
+  /** Where a matrix takes the unit circle: a circle, an ellipse or a segment. */
+  | { kind: "image"; points: Point[] }
   | {
       kind: "cloud";
       center: Point;
@@ -45,7 +47,7 @@ export interface Plane {
   y: [number, number];
   xLabel: string;
   yLabel: string;
-  /** Vectors and clouds need the same scale on both axes to keep angles. */
+  /** Same scale on both axes, so angles and circles look as they are. */
   equal: boolean;
   /** Figures already on the board before this drawing. */
   kept: boolean[];
@@ -141,6 +143,7 @@ function readShape(raw: Record<string, unknown>, seed: number): Shape | null {
       raw.kind,
       raw.formula,
       raw.mirror === true,
+      raw.matrix,
       ...[raw.x, raw.y, raw.x2, raw.y2].map((value) => {
         const known = number(value);
         return known === null ? null : Number(known.toFixed(6));
@@ -176,6 +179,23 @@ function readShape(raw: Record<string, unknown>, seed: number): Shape | null {
     const to = point(raw.x2, raw.y2);
     if (!from || !to || (from.x === to.x && from.y === to.y)) return null;
     return { ...base, kind: raw.kind, from, to };
+  }
+  if (raw.kind === "image") {
+    const entries = (Array.isArray(raw.matrix) ? raw.matrix.flat() : []).map(
+      number,
+    );
+    if (entries.length !== 4 || entries.some((entry) => entry === null))
+      return null;
+    const [a, b, c, d] = entries as number[];
+    return {
+      ...base,
+      kind: "image",
+      points: Array.from({ length: SAMPLES + 1 }, (_, index) => {
+        const turn = (2 * Math.PI * index) / SAMPLES;
+        const [x, y] = [Math.cos(turn), Math.sin(turn)];
+        return { x: a * x + b * y, y: c * x + d * y };
+      }),
+    };
   }
   if (raw.kind === "point") {
     const at = point(raw.x, raw.y);
@@ -270,6 +290,75 @@ function solve(shapes: unknown): Construction {
   return built;
 }
 
+/** A curve that is part of a circle or an ellipse: its square is a parabola that
+ * opens downwards. y² = x³ + ax + b, also drawn mirrored, is not. */
+function isRound(at: (x: number) => number, [from, to]: [number, number]) {
+  const seen = sample(at, from, to).filter(({ y }) => Number.isFinite(y));
+  if (seen.length < 5) return false;
+  const [a, b, c] = [seen[0], seen[seen.length >> 1], seen[seen.length - 1]];
+  const slope = (one: Point, two: Point) =>
+    (two.y ** 2 - one.y ** 2) / (two.x - one.x);
+  const bend = (slope(b, c) - slope(a, b)) / (c.x - a.x);
+  const size = Math.max(...seen.map(({ y }) => y ** 2));
+  return (
+    bend < -1e-9 &&
+    seen.every(
+      ({ x, y }) =>
+        Math.abs(
+          a.y ** 2 +
+            slope(a, b) * (x - a.x) +
+            bend * (x - a.x) * (x - b.x) -
+            y ** 2,
+        ) <
+        1e-6 * size,
+    )
+  );
+}
+/** y = 2x, drawn as a curve: the direction of a vector, for one. */
+function isStraight(at: (x: number) => number, [from, to]: [number, number]) {
+  const seen = sample(at, from, to);
+  const [first, last] = [seen[0], seen[seen.length - 1]];
+  const slope = (last.y - first.y) / (last.x - first.x);
+  const size = Math.max(1, Math.abs(first.y), Math.abs(last.y));
+  return seen.every(
+    ({ x, y }) => Math.abs(first.y + slope * (x - first.x) - y) < 1e-6 * size,
+  );
+}
+/** Whether both axes share one scale, so a circle is round and a right angle
+ * looks right. The graph of a function is easier to read filling the space. */
+function sameScale(
+  shapes: Shape[],
+  x: [number, number],
+  y: [number, number],
+): boolean {
+  if (shapes.some(({ kind }) => kind === "cloud" || kind === "image"))
+    return true;
+  const curves = shapes.filter((shape) => shape.kind === "curve");
+  const area = shapes.some(({ kind }) => kind === "area");
+  if (!curves.length && !area) return true;
+  const whole = (one: (typeof curves)[number]) =>
+    one.mirror ||
+    curves.some(
+      (other) =>
+        other !== one &&
+        sample(one.at, x[0], x[1]).every(({ x, y }) => {
+          const below = other.at(x);
+          return Number.isFinite(y)
+            ? Math.abs(below + y) < 1e-9
+            : !Number.isFinite(below);
+        }),
+    );
+  if (curves.some((shape) => whole(shape) && isRound(shape.at, x))) return true;
+  const tall = (y[1] - y[0]) / (x[1] - x[0]);
+  return (
+    !area &&
+    shapes.some(({ kind }) => kind === "arrow") &&
+    curves.every((shape) => isStraight(shape.at, x)) &&
+    tall < 3 &&
+    tall > 1 / 3
+  );
+}
+
 function readPlane(
   raw: Record<string, unknown>,
   before: Plane | null,
@@ -297,7 +386,9 @@ function readPlane(
         ? [shape.at]
         : shape.kind === "cloud"
           ? [...shape.points, ...(shape.feet ?? [])]
-          : [],
+          : shape.kind === "image"
+            ? shape.points
+            : [],
   );
   const curved = shapes.some(
     (shape) => shape.kind === "curve" || shape.kind === "area",
@@ -307,9 +398,14 @@ function readPlane(
     shape.kind === "area" ? [shape.from, shape.to] : [],
   );
   const xs = [...fixed.map(({ x }) => x), ...areas];
+  // A point at the very end of the axis would be cut in half.
+  const edge = 0.05 * ((to ?? 0) - (from ?? 0));
   const x: [number, number] =
     from !== null && to !== null && from < to
-      ? [Math.min(from, ...xs), Math.max(to, ...xs)]
+      ? [
+          Math.min(from, ...areas, ...fixed.map((at) => at.x - edge)),
+          Math.max(to, ...areas, ...fixed.map((at) => at.x + edge)),
+        ]
       : curved && !xs.length
         ? [-3, 3]
         : span(curved ? xs : [0, ...xs], built.exact ? 0.35 : 0.12);
@@ -340,14 +436,15 @@ function readPlane(
   });
   const ys = [...fixed.map((at) => at.y), ...(near ? [0] : []), ...heights];
   if (!ys.some(Number.isFinite)) return null;
+  const y = span(curved ? ys : [0, ...ys], near ? 0.08 : 0.12);
   const plane: Plane = {
     kind: "plane",
     shapes,
     x,
-    y: span(curved ? ys : [0, ...ys], near ? 0.08 : 0.12),
+    y,
     xLabel: label(raw.x_label),
     yLabel: label(raw.y_label),
-    equal: !curved || shapes.some(({ kind }) => kind === "cloud"),
+    equal: sameScale(shapes, x, y),
     kept: shapes.map(() => false),
     marks,
     points: built.points,
@@ -384,7 +481,11 @@ export function reportPlane(value: Record<string, unknown>): {
       ({ name, at }) =>
         `${name.slice(0, LIMITS.label)} = (${round(at.x)}, ${round(at.y)}), ${Math.abs(at.y) < 1e-9 ? "on" : at.y > 0 ? "above" : "below"} the x axis.`,
     );
-    return { drawn: true, text: ["Drawn.", ...places].join(" ") };
+    // Without this the tutor would call perpendicular what does not look so.
+    const scale = plane.equal
+      ? "Angles and circles look true."
+      : "The axes have different scales: do not point at angles, lengths or circles.";
+    return { drawn: true, text: ["Drawn.", scale, ...places].join(" ") };
   } catch (error) {
     if (!(error instanceof ConstructionError)) throw error;
     return {
@@ -405,7 +506,10 @@ function readBars(raw: Record<string, unknown>): Bars | null {
     });
   if (!items.length) return null;
   const values = items.flatMap(({ value, before }) => [value, before ?? 0]);
-  const unit = label(raw.unit).slice(0, 8);
+  // "33 %" reads well together; "2.33bits" does not.
+  const unit = label(raw.unit)
+    .slice(0, 8)
+    .replace(/^(?=\p{L}{2})/u, " ");
   const high = Math.max(0, ...values);
   return {
     kind: "bars",

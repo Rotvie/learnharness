@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useReducer, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   FlatList,
@@ -11,6 +11,7 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { router, useLocalSearchParams } from "expo-router";
+import { randomUUID } from "expo-crypto";
 import { useKeepAwake } from "expo-keep-awake";
 import {
   ConversationProvider,
@@ -32,6 +33,12 @@ import { LiveCaption } from "../../components/LiveCaption";
 import { usePointing } from "../../state/usePointing";
 import { VoiceBoardView } from "../../components/VoiceBoardView";
 import { reportPlane } from "../../lib/visual";
+import {
+  catalogue,
+  INTERRUPTED,
+  openScene,
+  readScenes,
+} from "../../lib/lesson";
 import { VoiceMeter } from "../../components/VoiceMeter";
 import { useConnection } from "../../state/Connection";
 import { hear, hush, newCaptions, type Timing } from "../../lib/captions";
@@ -45,7 +52,12 @@ import {
   PAUSE_LIMIT,
   PAUSE_WARNING,
   readLanguage,
+  seenBoards,
+  shownIn,
+  tooLate,
   whileCalling,
+  type LiveEvent,
+  type VoicePreparing,
   type VoiceStart,
 } from "../../lib/voice";
 import { colors, MAX_COLUMN, ui } from "../../theme";
@@ -58,6 +70,7 @@ interface IncomingEvent {
   type: string;
   audio_event?: { event_id: number; alignment?: Timing };
   text_response_part?: { event_id: number; text?: string };
+  client_tool_call?: { event_id?: number };
 }
 /** The voice pauses for breath between sentences without giving the floor. */
 function useSteady(speaking: boolean): boolean {
@@ -96,7 +109,16 @@ function LiveCall() {
   const { status } = useConversationStatus();
   const isSpeaking = useSteady(useConversationMode().isSpeaking);
   const { setMuted } = useConversationInput();
-  const [call, dispatch] = useReducer(liveCall, emptyCall);
+  const [call, setCall] = useState(emptyCall);
+  /** The tools answer at once, so they need the call as it is now, not as it
+   * was last drawn. */
+  const now = useRef(emptyCall);
+  const dispatch = useCallback((event: LiveEvent) => {
+    now.current = liveCall(now.current, event);
+    setCall(now.current);
+  }, []);
+  /** The reply whose tool is about to run. */
+  const asking = useRef<number | undefined>(undefined);
   const [title, setTitle] = useState(topic ?? "Voice");
   const [error, setError] = useState<string | null>(null);
   const [paused, setPaused] = useState(false);
@@ -105,6 +127,20 @@ function LiveCall() {
   const [board, setBoard] = useState<number | null>(null);
   const [seconds, setSeconds] = useState(0);
   const [prepared, setPrepared] = useState(false);
+  /** Names the lesson, so asking again gets the same one, also after an error. */
+  const [lesson] = useState(() => randomUUID());
+  /** Seconds the lesson has been in preparation. Null when it is not. */
+  const [waited, setWaited] = useState<number | null>(null);
+  /** The learner chose not to wait for it. */
+  const [hurried, setHurried] = useState(false);
+  /** The computer has the lesson in hand, so it can also be told to drop it. */
+  const [underway, setUnderway] = useState(false);
+  const hurry = useRef({ chosen: false, now: () => {} });
+  const startNow = () => {
+    hurry.current.chosen = true;
+    hurry.current.now();
+    setHurried(true);
+  };
   const [conversation, setConversation] = useState<string | null>(null);
   const session = useRef<string | null>(null);
   const started = useRef(false);
@@ -114,6 +150,16 @@ function LiveCall() {
   const spoken = useRef(false);
   const hungUp = useRef(false);
   const [captions] = useState(newCaptions);
+  // The tutor asks for boards much faster than it speaks.
+  const waiting = call.coming.length > 0;
+  useEffect(() => {
+    if (!waiting) return;
+    const timer = setInterval(
+      () => dispatch({ type: "tick", captions, now: Date.now() }),
+      80,
+    );
+    return () => clearInterval(timer);
+  }, [waiting, captions, dispatch]);
   const [pausedFor, setPausedFor] = useState(0);
   const { width, height } = useWindowDimensions();
   /** Room for the board, so a drawing is never cut. */
@@ -123,30 +169,54 @@ function LiveCall() {
   const leave = useCallback((id: string | null, conversationId?: string) => {
     if (left.current) return;
     left.current = true;
-    if (id && conversationId)
+    if (id && conversationId) {
+      shownIn.set(id, seenBoards(now.current));
       router.replace({
         pathname: "/voice/[id]",
         params: { id, conversationId },
       });
-    else if (router.canGoBack()) router.back();
+    } else if (router.canGoBack()) router.back();
     else router.replace("/");
   }, []);
 
   const begin = useCallback(async () => {
     setError(null);
     setPrepared(false);
+    setUnderway(false);
+    const from = Date.now();
+    const clockTimer = setInterval(
+      () => setWaited(Math.floor((Date.now() - from) / 1000)),
+      1000,
+    );
+    setWaited(0);
     try {
-      const start = await request<VoiceStart>("POST", "/api/mobile/voice", {
-        // An earlier conversation brings its own topic and session, and goes
-        // alone so that an older computer refuses it instead of starting over.
-        ...(fromId
-          ? { fromId }
-          : { ...(topic ? { topic } : {}), ...(chatId ? { chatId } : {}) }),
-        language,
-        // This app waits long enough for the computer to prepare a plan.
-        plan: true,
+      const ask = () =>
+        request<VoiceStart | VoicePreparing>("POST", "/api/mobile/voice", {
+          // An earlier conversation brings its own topic and session, and goes
+          // alone so that an older computer refuses it instead of starting over.
+          ...(fromId
+            ? { fromId }
+            : { ...(topic ? { topic } : {}), ...(chatId ? { chatId } : {}) }),
+          language,
+          // An older computer knows only this, and answers with a plan at most.
+          plan: true,
+          lesson,
+          ...(hurry.current.chosen ? { skip: true } : {}),
+        });
+      const chosen = new Promise<VoicePreparing>((resolve) => {
+        hurry.current.now = () => resolve({ preparing: true });
       });
+      let start: VoiceStart | VoicePreparing = { preparing: true };
+      while ("preparing" in start) {
+        if (left.current) return;
+        start = await (hurry.current.chosen
+          ? ask()
+          : Promise.race([ask(), chosen]));
+        if ("preparing" in start) setUnderway(true);
+      }
       if (left.current) return;
+      const scenes = readScenes(start.scenes);
+      const list = catalogue(scenes, language);
       session.current = start.id;
       setTitle(start.topic);
       setPrepared(true);
@@ -154,21 +224,48 @@ function LiveCall() {
       startSession({
         conversationToken: start.token,
         connectionType: "webrtc",
-        dynamicVariables: start.variables,
-        clientTools: Object.fromEntries(
-          ["show_on_screen", ...DRAWINGS].map((tool) => [
-            tool,
-            (input: Record<string, unknown>) => {
-              // The tutor waits for the report before speaking of the drawing,
-              // and a refused one leaves the board as it was.
-              const report = tool === "draw_plane" ? reportPlane(input) : null;
-              if (report && !report.drawn) return report.text;
-              dispatch({ type: "board", board: boardOf(tool, input) });
+        dynamicVariables: {
+          ...start.variables,
+          ...(list ? { scenes: list } : {}),
+        },
+        clientTools: {
+          show_scene: (input: Record<string, unknown>) => {
+            const event = asking.current;
+            const { text, board } = openScene(
+              scenes,
+              now.current,
+              input,
+              event,
+            );
+            if (board) {
+              dispatch({ type: "board", board, now: Date.now(), event });
               setBoard(null);
-              return report?.text;
-            },
-          ]),
-        ),
+            }
+            return text;
+          },
+          ...Object.fromEntries(
+            ["show_on_screen", ...DRAWINGS].map((tool) => [
+              tool,
+              (input: Record<string, unknown>) => {
+                // The tutor waits for the report before speaking of the drawing,
+                // and a refused one leaves the board as it was.
+                const report =
+                  tool === "draw_plane" ? reportPlane(input) : null;
+                if (report && !report.drawn) return report.text;
+                const event = asking.current;
+                if (tooLate(now.current, event)) return INTERRUPTED;
+                dispatch({
+                  type: "board",
+                  board: boardOf(tool, input),
+                  now: Date.now(),
+                  event,
+                });
+                setBoard(null);
+                return report?.text;
+              },
+            ]),
+          ),
+        },
         onConnect: (props) => {
           connected.current = true;
           conversationId = props.conversationId;
@@ -182,13 +279,28 @@ function LiveCall() {
               event.audio_event.alignment,
               Date.now(),
             );
+          else if (event.type === "client_tool_call")
+            // Arrives here right before the tool runs.
+            asking.current = event.client_tool_call?.event_id;
           else if (event.type === "agent_chat_response_part") {
             const part = event.text_response_part;
             if (part?.text)
               dispatch({ type: "part", text: part.text, event: part.event_id });
           }
         },
-        onInterruption: () => hush(captions, Date.now()),
+        onInterruption: () => {
+          hush(captions, Date.now());
+          const missed = now.current.coming.map(({ title }) => title);
+          dispatch({ type: "interrupted" });
+          if (!missed.length) return;
+          whileCalling(() =>
+            sendContextualUpdate(
+              language === "en"
+                ? `The interruption came first: these boards were not shown: ${missed.join(", ")}.`
+                : `La interrupción llegó antes: estas pizarras no se mostraron: ${missed.join(", ")}.`,
+            ),
+          );
+        },
         onMessage: ({ message, role, event_id }) => {
           spoken.current = true;
           dispatch({
@@ -236,8 +348,23 @@ function LiveCall() {
           ? "Update LearnHarness on your computer to keep talking."
           : message,
       );
+    } finally {
+      clearInterval(clockTimer);
+      setWaited(null);
     }
-  }, [request, topic, chatId, fromId, language, startSession, leave, captions]);
+  }, [
+    request,
+    topic,
+    chatId,
+    fromId,
+    language,
+    lesson,
+    startSession,
+    sendContextualUpdate,
+    leave,
+    captions,
+    dispatch,
+  ]);
 
   useEffect(() => {
     if (started.current || computer !== "connected") return;
@@ -452,23 +579,38 @@ function LiveCall() {
                   index={shown}
                   animate={board === null}
                   focus={focus}
-                  maxHeight={Math.max(
-                    180,
-                    // Without the padding, the title and the formula below.
-                    stage - 86 - (current.markdown && current.visual ? 84 : 0),
-                  )}
+                  // Without the padding.
+                  room={stage - 56}
                 />
               ) : last ? (
                 // Nothing on the board yet: the words take its place.
                 words(true)
               ) : (
-                <Text style={[ui.prose, styles.placeholder]}>
-                  {computer !== "connected" && !conversation
-                    ? "Waiting for your computer…"
-                    : prepared
-                      ? "Your tutor is joining…"
-                      : "Your tutor is preparing the lesson. It can take half a minute."}
-                </Text>
+                <View style={{ gap: 18, alignItems: "center" }}>
+                  <Text style={[ui.prose, styles.placeholder]}>
+                    {computer !== "connected" && !conversation
+                      ? "Waiting for your computer…"
+                      : prepared || waited === null
+                        ? "Your tutor is joining…"
+                        : "Preparing your lesson: its example, drawings and formulas. It takes about a minute."}
+                  </Text>
+                  {!prepared && waited !== null && (
+                    <>
+                      <Text style={[ui.subtitle, styles.clock]}>
+                        {clock(waited)}
+                      </Text>
+                      {underway && !hurried && (
+                        <Pressable
+                          accessibilityRole="button"
+                          onPress={startNow}
+                          hitSlop={12}
+                        >
+                          <Text style={ui.subtitle}>Start now, without it</Text>
+                        </Pressable>
+                      )}
+                    </>
+                  )}
+                </View>
               )}
             </ScrollView>
             {call.boards.length > 1 && (
@@ -611,6 +753,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 24,
     paddingVertical: 20,
   },
+  clock: { fontVariant: ["tabular-nums"] },
   placeholder: { color: colors.faint, textAlign: "center" },
   transcript: { ...column, paddingHorizontal: 24, paddingVertical: 20 },
   pager: {

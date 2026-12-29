@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { Text, View } from "react-native";
 import type { VoiceBoard } from "../lib/voice";
 import { readSequence } from "../lib/visual";
@@ -11,7 +11,7 @@ export function VoiceBoardView({
   boards,
   index,
   animate,
-  maxHeight,
+  room,
   background,
   focus,
 }: {
@@ -19,7 +19,8 @@ export function VoiceBoardView({
   boards: VoiceBoard[];
   index: number;
   animate?: boolean;
-  maxHeight?: number;
+  /** Room for the title, the drawing and its formula together. */
+  room?: number;
   background?: string;
   /** The figures the tutor is naming. */
   focus?: number[];
@@ -29,6 +30,10 @@ export function VoiceBoardView({
     () => readSequence(boards.slice(0, index + 1).map((item) => item.visual)),
     [boards, index],
   );
+  /** Measured, so a tall matrix takes its room from the drawing. */
+  const [words, setWords] = useState(board.markdown ? 84 : 0);
+  // The same drawing with another formula stays as it is.
+  const still = !!board.visual && board.visual === boards[index - 1]?.visual;
   return (
     <View>
       {!!board.title && (
@@ -37,13 +42,19 @@ export function VoiceBoardView({
       {visual && (
         <VisualView
           visual={visual}
-          animate={animate}
-          maxHeight={maxHeight}
+          animate={animate && !still}
+          maxHeight={
+            room && Math.max(180, room - (board.title ? 30 : 0) - words)
+          }
           background={background}
           focus={focus}
         />
       )}
-      {!!board.markdown && <Prose text={board.markdown} />}
+      {!!board.markdown && (
+        <View onLayout={(event) => setWords(event.nativeEvent.layout.height)}>
+          <Prose text={board.markdown} />
+        </View>
+      )}
     </View>
   );
 }

@@ -12,14 +12,15 @@ import type { VoicePlanner } from "../src/server/voice-plan.ts";
 const temporary = mkdtempSync(join(tmpdir(), "lh-voice-"));
 process.env.LH_DATA_DIR = join(temporary, "data");
 process.env.LH_AUTH_FILE = join(temporary, "auth.json");
-const { readConversation, voiceAgentConfig, voiceBrief, voiceEarlier, voiceFollowUp, voicePlanPrompt, voiceVariables } = await import("../src/core/voice.ts");
+const { BOARD_TOOLS, readConversation, voiceAgentConfig, voiceBrief, voiceEarlier, voiceFollowUp, voicePlanPrompt, voiceVariables } = await import("../src/core/voice.ts");
 const list = await import("../app/api/mobile/voice/route.ts");
 const one = await import("../app/api/mobile/voice/[id]/route.ts");
 const { stores } = await import("../src/server/stores.ts");
 const { createChat, getChat, listChats } = await import("../src/server/chats.ts");
 const { voiceStore } = await import("../src/store/voice.ts");
 const { continueVoiceSession, startVoiceSession } = await import("../src/server/voice-sessions.ts");
-const { PLAN_WAIT_MS, planVoiceCall } = await import("../src/server/voice-plan.ts");
+const { PLAN_WAIT_MS, planVoiceCall, dropVoiceLesson, preparedVoiceLesson } = await import("../src/server/voice-plan.ts");
+const { readLesson } = await import("../src/core/voice-lesson.ts");
 const { subscribe } = await import("../src/core/events.ts");
 const desktopList = await import("../app/api/voice/route.ts");
 const desktopOne = await import("../app/api/voice/[id]/route.ts");
@@ -36,7 +37,7 @@ const folder = join(temporary, "data", "voice");
 
 type Reply = { status?: number; body?: unknown };
 let calls: { method: string; path: string; body: unknown }[] = [];
-let answer: (method: string, path: string) => Reply;
+let answer: (method: string, path: string) => Reply | Promise<Reply>;
 const upstream = (method: string, path: string): Reply => {
 	if (path.startsWith("/v1/voices/add/")) return { body: { voice_id: "added" } };
 	if (path === "/v1/convai/agents/create") return { body: { agent_id: "agent_1" } };
@@ -53,7 +54,7 @@ beforeEach(() => {
 		assert.equal(url.origin, "https://api.elevenlabs.io");
 		const method = init?.method ?? "GET", path = url.pathname + url.search;
 		calls.push({ method, path, body: init?.body ? JSON.parse(String(init.body)) : undefined });
-		const reply = answer(method, path);
+		const reply = await answer(method, path);
 		return Response.json(reply.body ?? {}, { status: reply.status ?? 200 });
 	}) as typeof fetch;
 });
@@ -172,10 +173,10 @@ describe("tutor tools", () => {
 	it("matches what the phone can draw", () => {
 		const { tools, prompt } = voiceAgentConfig("v").conversation_config.agent.prompt;
 		const phone = readFileSync(join(process.cwd(), "mobile/src/lib/voice.ts"), "utf8").match(/DRAWINGS = \[([^\]]+)\]/)![1]!;
-		assert.deepEqual(tools.filter(tool => tool.type === "client").map(tool => tool.name), ["show_on_screen", ...phone.match(/draw_\w+/g)!]);
+		assert.deepEqual(tools.filter(tool => tool.type === "client").map(tool => tool.name), ["show_scene", "show_on_screen", ...phone.match(/draw_\w+/g)!]);
 		for (const { name } of tools) assert.ok(prompt.includes(name), name);
 		// The tutor waits for the phone only where the phone works something out.
-		assert.deepEqual(tools.flatMap(tool => tool.type === "client" && "expects_response" in tool && tool.expects_response ? [tool.name] : []), ["draw_plane"]);
+		assert.deepEqual(tools.flatMap(tool => tool.type === "client" && "expects_response" in tool && tool.expects_response ? [tool.name] : []), ["show_scene", "draw_plane"]);
 		// Two braces together would be read as a template variable.
 		assert.doesNotMatch(JSON.stringify(tools.map(tool => tool.description)), /\{\{/);
 	});
@@ -306,11 +307,14 @@ describe("reading a call", () => {
 		const { boards } = readConversation({ transcript: [{ role: "agent", message: "Mira", tool_calls: [
 			call("draw_bars", { title: "Policy", items: [{ label: "a", value: 1 }], latex: "$\\pi$" }),
 			call("draw_flow", { title: "Ciclo", steps: ["a", "b"] }),
+			call("show_on_screen", { title: "Fórmula", markdown: "$x$", with_drawing: true }), call("show_on_screen", { title: "Sola", markdown: "$y$" }),
 			call("end_call", { reason: "fin" }), { tool_name: "draw_plane", params_as_json: "{" },
 		] }] });
 		assert.deepEqual(boards, [
 			{ title: "Policy", markdown: "$$\n\\pi\n$$", visual: { tool: "draw_bars", items: [{ label: "a", value: 1 }] } },
 			{ title: "Ciclo", markdown: "", visual: { tool: "draw_flow", steps: ["a", "b"] } },
+			{ title: "Fórmula", markdown: "$x$", visual: { tool: "draw_flow", steps: ["a", "b"] } },
+			{ title: "Sola", markdown: "$y$" },
 		]);
 	});
 	it("leaves out a construction the phone refused", () => {
@@ -641,7 +645,7 @@ describe("the plan before a call", () => {
 		const late = new AbortController();
 		const waiting = planVoiceCall({ topic: "ECC", brief: "", language: "es", signal: late.signal }, () => new Promise(() => {}));
 		late.abort();
-		assert.equal(await waiting, null);
+		assert.deepEqual(await waiting, { plan: null, scenes: [] });
 	});
 	it("is only made for a phone that can wait, and stops when the call cannot start", async () => {
 		let asked = 0;
@@ -662,6 +666,120 @@ describe("the plan before a call", () => {
 		try { assert.equal((await (list.POST as (...args: unknown[]) => Promise<Response>)(post({ topic: "ECC", plan: true }), { params: undefined })).status, 200); }
 		finally { console.warn = warn; }
 		assert.match(said.join(), /no strong model is set/);
+	});
+	const scenes = [
+		{ id: "s1", tool: "draw_flow", args: { title: "Ciclo", steps: ["a", "b"], latex: "x" }, shows: "El ciclo", ask: "¿Qué sigue?" },
+		{ id: "s2", tool: "show_on_screen", args: { title: "Fórmula", markdown: "$y$", with_drawing: true }, shows: "La fórmula", after: "s1" },
+	];
+	const written = `${whole()}\n<scenes>\n${JSON.stringify(scenes)}\n</scenes>`;
+	it("brings its boards, and leaves out the ones that cannot be used", () => {
+		const read = (list: unknown) => readLesson(`plan\n<scenes>\`\`\`json\n${JSON.stringify(list)}\n\`\`\`</scenes>`, BOARD_TOOLS).scenes.map(scene => scene.id);
+		assert.deepEqual(read(scenes), ["s1", "s2"]);
+		assert.deepEqual(read([scenes[1], scenes[0], scenes[0]]), ["s1"], "an answer needs its question before it, and a name is used once");
+		assert.deepEqual(read([{ ...scenes[0], tool: "end_call" }, { ...scenes[0], args: {} }, null, 3]), []);
+		assert.deepEqual(readLesson("plan", BOARD_TOOLS), { plan: "plan", scenes: [] });
+		assert.deepEqual(readLesson("plan <scenes>[{", BOARD_TOOLS), { plan: "plan", scenes: [] });
+	});
+	it("is prepared once while the phone asks again, and reused if the call did not connect", async () => {
+		let asked = 0, finish = (_: string) => {};
+		const planner: VoicePlanner = ({ scenes: wanted }) => { asked++; assert.ok(wanted); return new Promise(resolve => { finish = resolve; }); };
+		const request = { topic: "ECC", brief: "", language: "es" as const };
+		assert.equal(await preparedVoiceLesson("lesson-a", request, planner, { poll: 5 }), null);
+		const both = [preparedVoiceLesson("lesson-a", request, planner), preparedVoiceLesson("lesson-a", request, planner)];
+		finish(written);
+		assert.deepEqual((await Promise.all(both)).map(lesson => lesson?.scenes.length), [2, 2]);
+		assert.equal((await preparedVoiceLesson("lesson-a", request, planner))?.scenes.length, 2);
+		assert.equal(asked, 1);
+		assert.equal(await preparedVoiceLesson("lesson-a", { ...request, topic: "PCA" }, planner, { poll: 5 }), null);
+		assert.equal(asked, 2, "another topic is another lesson");
+		dropVoiceLesson("lesson-a");
+	});
+	it("stops when the phone leaves or time runs out, and a failed one is tried again", async () => {
+		let stopped = 0, asked = 0;
+		const endless: VoicePlanner = ({ signal }) => { asked++; return new Promise((_, reject) => signal.addEventListener("abort", () => { stopped++; reject(new Error("stopped")); })); };
+		const request = { topic: "ECC", brief: "", language: "es" as const };
+		assert.equal(await preparedVoiceLesson("lesson-b", request, endless, { poll: 5, left: 5 }), null);
+		await new Promise(resolve => setTimeout(resolve, 40));
+		assert.equal(stopped, 1);
+		assert.deepEqual(await preparedVoiceLesson("lesson-b", request, endless, { limit: 10 }), { plan: null, scenes: [] });
+		assert.equal(await preparedVoiceLesson("lesson-b", request, endless, { poll: 5 }), null);
+		assert.equal(asked, 3);
+		dropVoiceLesson("lesson-b");
+	});
+	it("gives the call its boards, saves them, and shows them in the recap", async () => {
+		const response = await startVoiceSession(post({ topic: "ECC", lesson: "lesson-cccc" }), async () => written);
+		const start = await response.json() as { id: string; scenes: unknown; variables: Record<string, string> };
+		assert.deepEqual(start.scenes, scenes);
+		assert.match(start.variables.scenes!, /^No hay escenas/, "the phone writes the list it can draw");
+		const call = (request_id: string, id: string) => ({ request_id, tool_name: "show_scene", params_as_json: JSON.stringify({ id }) });
+		const { boards } = readConversation({ transcript: [
+			{ role: "agent", tool_calls: [call("a", "s2"), call("b", "s1"), call("c", "s9")] },
+			{ role: "agent", tool_results: [{ request_id: "a", result_value: "Not shown: the learner has not answered yet." }] },
+			{ role: "agent", tool_calls: [call("d", "s2")] },
+		] }, voiceStore.get(start.id)!.scenes);
+		const visual = { tool: "draw_flow", steps: ["a", "b"] };
+		assert.deepEqual(boards, [{ title: "Ciclo", markdown: "$$\nx\n$$", visual }, { title: "Fórmula", markdown: "$y$", visual }]);
+		assert.ok(!("scenes" in await (await one.GET(new Request("http://x"), context(start.id))).json()));
+	});
+	it("answers the first request at once, so the phone can offer to skip it", async () => {
+		const slow: VoicePlanner = ({ signal }) => new Promise((_, reject) => signal.addEventListener("abort", () => reject(new Error("stopped"))));
+		const asked = Date.now();
+		assert.deepEqual(await (await startVoiceSession(post({ topic: "ECC", lesson: "lesson-ffff" }), slow)).json(), { preparing: true });
+		assert.ok(Date.now() - asked < 5_000);
+		dropVoiceLesson("lesson-ffff");
+	});
+	it("starts one call when the learner skips just as the lesson is done", async () => {
+		let release = () => {};
+		const held = new Promise<void>(resolve => { release = resolve; });
+		let tokens = 0;
+		answer = async (method, path) => { if (path.startsWith("/v1/convai/conversation/token")) { tokens++; await held; } return upstream(method, path); };
+		const body = { topic: "ECC", lesson: "lesson-gggg" };
+		const ready = startVoiceSession(post(body), async () => written);
+		for (let tries = 0; !tokens && tries < 500; tries++) await new Promise(resolve => setTimeout(resolve, 2));
+		const skipped = startVoiceSession(post({ ...body, skip: true }), async () => written);
+		await new Promise(resolve => setTimeout(resolve, 5));
+		release();
+		const [first, second] = await Promise.all([ready, skipped].map(async response => await (await response).json() as { id: string }));
+		assert.equal(first!.id, second!.id);
+		assert.equal(tokens, 1);
+		// Trying again after a call that could not connect is another one.
+		assert.notEqual((await (await startVoiceSession(post(body), async () => written)).json() as { id: string }).id, first!.id);
+	});
+	it("takes the boards of the recap from the phone, which knows what was seen", async () => {
+		const seen = [{ title: "Ciclo", markdown: "", visual: { tool: "draw_flow", steps: ["a", "b"] } }];
+		const start = async () => (await (await startVoiceSession(post({ topic: "ECC" }))).json() as { id: string }).id;
+		const id = await start();
+		const response = await one.POST(post({ ended: true, boards: [...seen, { title: "Vacía" }, 3, { title: "x", visual: { tool: 1 } }] }), context(id));
+		assert.ok(!("shown" in await response.json()));
+		assert.deepEqual(voiceStore.get(id)!.shown, seen);
+		// Told after the recap was read, it still corrects it.
+		voiceStore.update(id, () => ({ status: "done", boards: [], shown: undefined }));
+		assert.deepEqual((await (await one.POST(post({ ended: true, boards: seen }), context(id))).json() as { boards: unknown }).boards, seen);
+		assert.equal((await (await one.POST(post({ ended: true, boards: "no" }), context(id))).json() as { boards: unknown[] }).boards.length, 1);
+	});
+	it("is not prepared when no minutes are left", async () => {
+		let asked = 0;
+		const planner: VoicePlanner = async () => { asked++; return written; };
+		const account = (extra: object) => { answer = (method, path) => path === "/v1/user/subscription" ? { body: { character_count: 30_000, character_limit: 30_000, next_character_count_reset_unix: 1_800_000_000, ...extra } } : upstream(method, path); };
+		account({});
+		const response = await startVoiceSession(post({ topic: "ECC", lesson: "lesson-eeee" }), planner);
+		assert.equal(response.status, 402);
+		assert.match((await response.json() as { error: string }).error, /minutes have run out\. They come back on January \d+\./);
+		assert.equal(asked, 0);
+		account({ character_count: 29_000 });
+		assert.equal((await startVoiceSession(post({ topic: "ECC", lesson: "lesson-eeee" }), planner)).status, 200);
+		assert.equal(asked, 1);
+	});
+	it("can be skipped, and refuses a bad name", async () => {
+		let stopped = false;
+		const slow: VoicePlanner = ({ signal }) => new Promise((_, reject) => signal.addEventListener("abort", () => { stopped = true; reject(new Error("stopped")); }));
+		const waiting = startVoiceSession(post({ topic: "ECC", lesson: "lesson-dddd" }), slow);
+		await new Promise(resolve => setTimeout(resolve, 5));
+		const response = await startVoiceSession(post({ topic: "ECC", lesson: "lesson-dddd", skip: true }), slow);
+		assert.match((await response.json() as { variables: Record<string, string> }).variables.plan!, /^No hay plan/);
+		assert.ok(stopped);
+		assert.deepEqual(await (await waiting).json(), { preparing: true }, "the request left behind starts no second call");
+		assert.equal((await startVoiceSession(post({ topic: "ECC", lesson: "a b" }))).status, 400);
 	});
 	it("never logs what a provider says", async () => {
 		const warn = console.warn, said: string[] = [];

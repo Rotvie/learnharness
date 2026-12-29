@@ -3,7 +3,7 @@
  * from the phone to ElevenLabs. The finished call is read back by its id, so a
  * phone that dies mid-call loses nothing. */
 import { createHash, randomUUID } from "node:crypto";
-import { readConversation, voiceAgentConfig, voiceBrief, voiceEarlier, voiceFollowUp, voiceVariables, VOICE_LANGUAGES, VOICE_TOPIC_LIMIT, type VoiceLanguage, type VoiceRecap, type VoiceRecord, type VoiceSummary } from "../core/voice.ts";
+import { readConversation, readShown, voiceAgentConfig, voiceBrief, voiceEarlier, voiceFollowUp, voiceVariables, VOICE_LANGUAGES, VOICE_TOPIC_LIMIT, type VoiceLanguage, type VoiceRecap, type VoiceRecord, type VoiceSummary } from "../core/voice.ts";
 import { voiceStore } from "../store/voice.ts";
 import { slotsConfigured } from "../core/settings.ts";
 import type { ChatInput } from "../core/input-events.ts";
@@ -13,7 +13,8 @@ import { MobileInputError, prepareMobileAction } from "./mobile-session-input.ts
 import { createNativeSession } from "./mobile-sessions.ts";
 import { stores } from "./stores.ts";
 import { keyValue } from "./keys.ts";
-import { PLAN_WAIT_MS, planVoiceCall, type VoicePlanner } from "./voice-plan.ts";
+import { dropVoiceLesson, knownVoiceLesson, PLAN_WAIT_MS, planVoiceCall, preparedVoiceLesson, type VoicePlanner } from "./voice-plan.ts";
+import type { VoiceLesson } from "../core/voice-lesson.ts";
 
 const API = "https://api.elevenlabs.io";
 /** "David": Latin American Spanish, made for step-by-step teaching. */
@@ -67,8 +68,8 @@ async function chooseVoice(language: VoiceLanguage): Promise<string> {
 }
 /** Work in progress, shared by every Next route module: the route that deletes
  * must see what the others are doing. */
-interface VoiceWork { reading: Map<string, Promise<VoiceRecord | null>>; sending: Map<string, Promise<string>>; tried: Map<string, number> }
-const { reading, sending, tried } = (globalThis as typeof globalThis & { __lhVoiceWork?: VoiceWork }).__lhVoiceWork ??= { reading: new Map(), sending: new Map(), tried: new Map() };
+interface VoiceWork { starting: Map<string, Promise<unknown>>; reading: Map<string, Promise<VoiceRecord | null>>; sending: Map<string, Promise<string>>; tried: Map<string, number> }
+const { starting, reading, sending, tried } = (globalThis as typeof globalThis & { __lhVoiceWork?: VoiceWork }).__lhVoiceWork ??= { starting: new Map(), reading: new Map(), sending: new Map(), tried: new Map() };
 
 const preparing = new Map<VoiceLanguage, Promise<string>>();
 /** Creates each language's agent once, and updates it when this app's definition changes. */
@@ -111,6 +112,17 @@ async function mintToken(language: VoiceLanguage): Promise<{ token: string; issu
 	}
 	if (typeof minted.token !== "string") throw new VoiceError("ElevenLabs returned no call token.", 502);
 	return { token: minted.token, ...(typeof minted.conversation_id === "string" ? { issuedId: minted.conversation_id } : {}) };
+}
+
+/** Asked before a wait, so nobody waits for a lesson that cannot be given. An
+ * account that cannot be read says nothing: the call itself will tell. */
+async function checkMinutes(): Promise<void> {
+	let plan: Record<string, unknown>;
+	try { plan = await api("GET", "/v1/user/subscription", undefined, 5_000); } catch { return; }
+	const { character_count: used, character_limit: limit, next_character_count_reset_unix: reset } = plan;
+	if (typeof used !== "number" || typeof limit !== "number" || used < limit || plan.can_extend_character_limit === true) return;
+	const back = typeof reset === "number" ? ` They come back on ${new Date(reset * 1000).toLocaleDateString("en-US", { month: "long", day: "numeric" })}.` : "";
+	throw new VoiceError(`Your ElevenLabs minutes have run out.${back}`, 402);
 }
 
 /** The phone's gateway gives up at 30 s. Setting up the tutor is several requests
@@ -162,10 +174,12 @@ function earlierTalks(id: string): VoiceRecord[] {
 }
 export function startVoiceSession(request: Request, planner?: VoicePlanner, limit = START_LIMIT_MS): Promise<Response> {
 	return respond(async () => {
-		const body = await request.json().catch(() => null) as { topic?: unknown; chatId?: unknown; fromId?: unknown; language?: unknown; plan?: unknown } | null;
+		const asked = Date.now();
+		const body = await request.json().catch(() => null) as { topic?: unknown; chatId?: unknown; fromId?: unknown; language?: unknown; plan?: unknown; lesson?: unknown; skip?: unknown } | null;
 		const typed = typeof body?.topic === "string" ? body.topic.trim() : "";
 		if (!body || typed.length > VOICE_TOPIC_LIMIT || (body.chatId !== undefined && typeof body.chatId !== "string")) throw new VoiceError(`Expected a topic of up to ${VOICE_TOPIC_LIMIT} characters or a session.`, 400);
 		if (body.fromId !== undefined && (typeof body.fromId !== "string" || typed || body.chatId !== undefined)) throw new VoiceError("A conversation to go on from brings its own topic and session.", 400);
+		if (body.lesson !== undefined && (typeof body.lesson !== "string" || !/^[A-Za-z0-9-]{8,64}$/.test(body.lesson))) throw new VoiceError("Expected a name for the lesson.", 400);
 		const earlier = typeof body.fromId === "string" ? earlierTalks(body.fromId) : null;
 		const last = earlier?.[0];
 		// A phone app from before the choice sends no language, and expects Spanish.
@@ -180,22 +194,48 @@ export function startVoiceSession(request: Request, planner?: VoicePlanner, limi
 			chat ? voiceBrief(chat.messages, language) : earlier ? "" : language === "en" ? "Free topic: there are no notes." : "Tema libre: no hay notas.",
 			earlier ? voiceEarlier(earlier, language) : "",
 		].filter(Boolean).join("\n\n");
-		// Only a phone that says it can wait gets a plan: an older app gives up at 20 s.
-		const waiting = new AbortController();
-		const timer = setTimeout(() => waiting.abort(), PLAN_WAIT_MS);
-		let minted: Awaited<ReturnType<typeof mintToken>>, plan: string | null;
-		try {
-			const planning = body.plan === true && keyValue("ELEVENLABS_API_KEY") ? planVoiceCall({ topic, brief, language, signal: waiting.signal }, planner) : null;
-			[minted, plan] = await inTime(Promise.all([mintToken(language), planning]), limit);
-		} finally { clearTimeout(timer); waiting.abort(); }
-		const record: VoiceRecord = {
-			version: 1, id: `voice_${randomUUID().replaceAll("-", "")}`, topic, language, chatId: chat?.id ?? null, ...(last ? { continues: last.id } : {}),
-			startedAt: new Date().toISOString(), conversationId: null, ...(minted.issuedId ? { issuedId: minted.issuedId } : {}), status: "active",
-			seconds: 0, turns: [], boards: [], understood: [], unclear: [], ...(plan ? { plan } : {}),
+		// A phone that names its lesson asks again until it is ready. It can also
+		// choose to start without it.
+		let lesson: VoiceLesson = { plan: null, scenes: [] };
+		// Skipping the wait just as the lesson is done must not start a second call.
+		const underway = typeof body.lesson === "string" ? starting.get(body.lesson) : undefined;
+		if (underway) return Response.json(await underway, NO_STORE);
+		if (typeof body.lesson === "string") {
+			if (!keyValue("ELEVENLABS_API_KEY")) throw new VoiceError("Add your ElevenLabs key on the computer: Settings → Providers.", 503);
+			if (body.skip === true) dropVoiceLesson(body.lesson);
+			else {
+				if (!knownVoiceLesson(body.lesson)) await checkMinutes();
+				const ready = await preparedVoiceLesson(body.lesson, { topic, brief, language }, planner);
+				if (!ready) return Response.json({ preparing: true }, NO_STORE);
+				lesson = ready;
+			}
+		}
+		const begin = async () => {
+			// An app from before that says whether it can wait for a plan: the first ones give up at 20 s.
+			const waiting = new AbortController();
+			const timer = setTimeout(() => waiting.abort(), PLAN_WAIT_MS);
+			let minted: Awaited<ReturnType<typeof mintToken>>;
+			try {
+				const planning = body.lesson === undefined && body.plan === true && keyValue("ELEVENLABS_API_KEY") ? planVoiceCall({ topic, brief, language, signal: waiting.signal }, planner) : null;
+				const [token, planned] = await inTime(Promise.all([mintToken(language), planning]), limit - (Date.now() - asked));
+				minted = token;
+				if (planned) lesson = planned;
+			} finally { clearTimeout(timer); waiting.abort(); }
+			const record: VoiceRecord = {
+				version: 1, id: `voice_${randomUUID().replaceAll("-", "")}`, topic, language, chatId: chat?.id ?? null, ...(last ? { continues: last.id } : {}),
+				startedAt: new Date().toISOString(), conversationId: null, ...(minted.issuedId ? { issuedId: minted.issuedId } : {}), status: "active",
+				seconds: 0, turns: [], boards: [], understood: [], unclear: [], ...(lesson.plan ? { plan: lesson.plan } : {}), ...(lesson.scenes.length ? { scenes: lesson.scenes } : {}),
+			};
+			voiceStore.prune(Date.now() - 86_400_000);
+			voiceStore.save(record);
+			return { id: record.id, topic, token: minted.token, variables: voiceVariables(topic, brief, language, lesson.plan, last && (language === (last.language ?? "es") ? last.unclear : [])), ...(lesson.scenes.length ? { scenes: lesson.scenes } : {}) };
 		};
-		voiceStore.prune(Date.now() - 86_400_000);
-		voiceStore.save(record);
-		return Response.json({ id: record.id, topic, token: minted.token, variables: voiceVariables(topic, brief, language, plan, last && (language === (last.language ?? "es") ? last.unclear : [])) }, NO_STORE);
+		const name = body.lesson;
+		if (typeof name !== "string") return Response.json(await begin(), NO_STORE);
+		// Two requests can also find it ready at once.
+		const run = starting.get(name) ?? begin().finally(() => starting.delete(name));
+		starting.set(name, run);
+		return Response.json(await run, NO_STORE);
 	});
 }
 
@@ -207,7 +247,7 @@ function settle(record: VoiceRecord): Promise<VoiceRecord | null> {
 	const run = (async () => {
 		if (!record.conversationId || record.status === "done" || record.status === "lost") return record;
 		let result: ReturnType<typeof readConversation>;
-		try { result = readConversation(await api("GET", `/v1/convai/conversations/${encodeURIComponent(record.conversationId)}`)); }
+		try { result = readConversation(await api("GET", `/v1/convai/conversations/${encodeURIComponent(record.conversationId)}`), record.scenes); }
 		catch (error) {
 			// Fresh calls can take a moment to appear; old ones were deleted by retention.
 			const old = Date.now() - Date.parse(record.startedAt) > 86_400_000;
@@ -216,7 +256,7 @@ function settle(record: VoiceRecord): Promise<VoiceRecord | null> {
 		}
 		const { settled, ...content } = result;
 		if (!settled) return voiceStore.get(record.id);
-		return voiceStore.update(record.id, () => ({ ...content, status: "done" }));
+		return voiceStore.update(record.id, ({ shown }) => ({ ...content, ...(shown ? { boards: shown } : {}), status: "done" }));
 	})().finally(() => reading.delete(record.id));
 	reading.set(record.id, run);
 	return run;
@@ -224,7 +264,7 @@ function settle(record: VoiceRecord): Promise<VoiceRecord | null> {
 const missing = () => new VoiceError("Voice session not found.", 404);
 const view = (record: VoiceRecord | null) => {
 	if (!record) throw missing();
-	const { version: _version, conversationId: _conversation, issuedId: _issued, plan: _plan, ...rest } = record;
+	const { version: _version, conversationId: _conversation, issuedId: _issued, plan: _plan, scenes: _scenes, shown: _shown, ...rest } = record;
 	const chat = record.chatId ? getChat(record.chatId) : null;
 	// `busy` makes the reader poll faster while the recap is being written.
 	const recap: VoiceRecap = { ...rest, chat: chat && { id: chat.id, title: chat.title }, busy: record.status === "processing" };
@@ -237,18 +277,20 @@ export function getVoiceSession(id: string): Promise<Response> {
 		return view(await settle(record));
 	});
 }
-/** The phone reports two facts: the call's id once connected, and that it ended. */
+/** The phone reports three facts: the call's id once connected, that it ended, and what it showed. */
 export function updateVoiceSession(id: string, request: Request): Promise<Response> {
 	return respond(async () => {
 		if (!voiceStore.get(id)) throw missing();
-		const body = await request.json().catch(() => null) as { conversationId?: unknown; ended?: unknown } | null;
+		const body = await request.json().catch(() => null) as { conversationId?: unknown; ended?: unknown; boards?: unknown } | null;
 		const conversationId = body?.conversationId;
 		if (!body || (conversationId !== undefined && (typeof conversationId !== "string" || !/^[A-Za-z0-9_-]{1,128}$/.test(conversationId)))) throw new VoiceError("Expected the call id.", 400);
+		const shown = body.boards === undefined ? null : readShown(body.boards);
 		return view(voiceStore.update(id, record => {
 			if (conversationId && record.conversationId && conversationId !== record.conversationId) throw new VoiceError("This session already has a call.", 409);
 			return {
 				conversationId: typeof conversationId === "string" ? conversationId : record.conversationId,
 				status: body.ended === true && record.status === "active" ? "processing" : record.status,
+				...(shown ? { shown, ...(record.status === "done" ? { boards: shown } : {}) } : {}),
 			};
 		}));
 	});
