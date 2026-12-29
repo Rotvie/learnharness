@@ -29,6 +29,7 @@ import {
 } from "lucide-react-native";
 import { Button, IconButton } from "../../components/Controls";
 import { LiveCaption } from "../../components/LiveCaption";
+import { usePointing } from "../../state/usePointing";
 import { VoiceBoardView } from "../../components/VoiceBoardView";
 import { reportPlane } from "../../lib/visual";
 import { VoiceMeter } from "../../components/VoiceMeter";
@@ -338,6 +339,12 @@ function LiveCall() {
   const answer = last?.role === "learner" ? last.text : "";
   // The question stays in sight until the tutor replies.
   const reply = call.turns.findLast(({ role }) => role === "tutor");
+  const focus = usePointing(
+    call.boards,
+    reply,
+    captions,
+    isSpeaking && !answer && board === null && !transcript,
+  );
   const wide = width >= 700;
   const beside = wide && width > height && !!current;
   const words = (large: boolean) => {
@@ -444,6 +451,7 @@ function LiveCall() {
                   boards={call.boards}
                   index={shown}
                   animate={board === null}
+                  focus={focus}
                   maxHeight={Math.max(
                     180,
                     // Without the padding, the title and the formula below.

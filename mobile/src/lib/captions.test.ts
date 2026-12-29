@@ -8,6 +8,7 @@ import {
   phraseAt,
   phrases,
   spokenUntil,
+  wasCut,
 } from "./captions";
 
 /** One character every 100 ms, timed from the start of its own piece. */
@@ -69,4 +70,19 @@ test("the question stays once everything was said", () => {
     coming: "",
   });
   assert.deepEqual(phraseAt("", 0), { said: "", coming: "" });
+});
+test("late audio of an interrupted reply does not delay the next one", () => {
+  const captions = newCaptions();
+  const said = (chars: string, each: number) => ({
+    chars: [...chars],
+    char_start_times_ms: [...chars].map((_, index) => index * each),
+    char_durations_ms: [...chars].map(() => each),
+  });
+  hear(captions, 1, said("Hola", 100), 0);
+  hush(captions, 300);
+  hear(captions, 1, said("tarde", 400), 310);
+  hear(captions, 2, said("Dime", 100), 500);
+  assert.equal(lettersSaid(captions, 2, 750), 1);
+  assert.equal(wasCut(captions, 1), true);
+  assert.equal(wasCut(captions, 2), false);
 });

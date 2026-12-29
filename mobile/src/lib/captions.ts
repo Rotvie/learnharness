@@ -21,6 +21,8 @@ interface Speech {
   end: number;
   /** An expression mark such as [warm] left open by the last piece. */
   mark: boolean;
+  /** The learner spoke over it. */
+  cut?: true;
 }
 export interface Captions {
   speeches: Map<number, Speech>;
@@ -39,6 +41,8 @@ export function hear(
 ): void {
   if (!timing?.chars.length) return;
   let speech = captions.speeches.get(event);
+  // Late audio of a reply that was interrupted is never played.
+  if (speech?.cut) return;
   if (!speech) {
     // A reply never overlaps the one before it.
     const busy = Math.max(
@@ -69,8 +73,11 @@ export function hush(captions: Captions, now: number): void {
   for (const speech of captions.speeches.values()) {
     speech.letters = speech.letters.filter((at) => at <= now);
     speech.end = Math.min(speech.end, now);
+    speech.cut = true;
   }
 }
+export const wasCut = (captions: Captions, event: number): boolean =>
+  !!captions.speeches.get(event)?.cut;
 
 /** How many letters of the reply were said by now. Null: no timing for it. */
 export function lettersSaid(
@@ -100,6 +107,14 @@ export function spokenUntil(text: string, letters: number): number {
   }
   while (at < text.length && !/\s/.test(text[at])) at++;
   return at;
+}
+/** Where the last letter said ends: nothing after it was heard yet. */
+export function heardUntil(text: string, letters: number): number {
+  if (letters <= 0) return 0;
+  let left = letters;
+  for (const { index, 0: char } of text.matchAll(/[\p{L}\p{N}]/gu))
+    if (--left === 0) return index + char.length;
+  return text.length;
 }
 export const letterCount = (text: string) =>
   [...text].filter((char) => LETTER.test(char)).length;

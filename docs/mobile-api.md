@@ -63,6 +63,11 @@ During the call the tutor fills a board through four client tools:
 the tool's name and arguments. The phone reads those defensively
 (`mobile/src/lib/visual.ts`): function formulas are parsed, never evaluated.
 
+While the tutor speaks, the phone lights the figure being named, in step with
+the voice's own timing. The names come from the drawing: a label, or a kind with
+its colour or dashes (`mobile/src/lib/pointing.ts`). The model sends nothing for
+it, and a doubtful name lights nothing.
+
 The phone ends a call that has been paused for four minutes. Every call ends at
 20 minutes. Listing sessions also recovers calls whose phone never reported the
 end.

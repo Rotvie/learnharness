@@ -13,6 +13,7 @@ export function VoiceBoardView({
   animate,
   maxHeight,
   background,
+  focus,
 }: {
   /** Every board of the call: a drawing may continue the ones before it. */
   boards: VoiceBoard[];
@@ -20,6 +21,8 @@ export function VoiceBoardView({
   animate?: boolean;
   maxHeight?: number;
   background?: string;
+  /** The figures the tutor is naming. */
+  focus?: number[];
 }) {
   const board = boards[index];
   const visual = useMemo(
@@ -37,6 +40,7 @@ export function VoiceBoardView({
           animate={animate}
           maxHeight={maxHeight}
           background={background}
+          focus={focus}
         />
       )}
       {!!board.markdown && <Prose text={board.markdown} />}
