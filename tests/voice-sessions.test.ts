@@ -760,15 +760,25 @@ describe("the plan before a call", () => {
 	it("is not prepared when no minutes are left", async () => {
 		let asked = 0;
 		const planner: VoicePlanner = async () => { asked++; return written; };
-		const account = (extra: object) => { answer = (method, path) => path === "/v1/user/subscription" ? { body: { character_count: 30_000, character_limit: 30_000, next_character_count_reset_unix: 1_800_000_000, ...extra } } : upstream(method, path); };
+		const refused = { status: 401, body: { detail: { code: "quota_exceeded", message: "You have 0 credits remaining." } } };
+		const account = (extra: object) => { answer = (method, path) => path.startsWith("/v1/text-to-speech/") ? refused : path === "/v1/user/subscription" ? { body: { character_count: 30_000, character_limit: 30_000, next_character_count_reset_unix: 1_800_000_000, ...extra } } : upstream(method, path); };
 		account({});
 		const response = await startVoiceSession(post({ topic: "ECC", lesson: "lesson-eeee" }), planner);
 		assert.equal(response.status, 402);
-		assert.match((await response.json() as { error: string }).error, /minutes have run out\. They come back on January \d+\./);
+		assert.match((await response.json() as { error: string }).error, /minutes have run out\. They come back on January \d+, or sooner with a top-up on ElevenLabs\./);
 		assert.equal(asked, 0);
 		account({ character_count: 29_000 });
 		assert.equal((await startVoiceSession(post({ topic: "ECC", lesson: "lesson-eeee" }), planner)).status, 200);
 		assert.equal(asked, 1);
+	});
+	it("is prepared with a spent plan and a prepaid top-up, or when only the call can tell", async () => {
+		let letter: { status?: number; body: unknown } = { body: {} };
+		answer = (method, path) => path.startsWith("/v1/text-to-speech/") ? letter
+			: path === "/v1/user/subscription" ? { body: { character_count: 30_000, character_limit: 30_000 } } : upstream(method, path);
+		assert.equal((await startVoiceSession(post({ topic: "ECC", lesson: "lesson-hhhh" }), async () => written)).status, 200);
+		// A key without the permission to speak says nothing about the minutes.
+		letter = { status: 401, body: { detail: { status: "missing_permissions" } } };
+		assert.equal((await startVoiceSession(post({ topic: "ECC", lesson: "lesson-iiii" }), async () => written)).status, 200);
 	});
 	it("can be skipped, and refuses a bad name", async () => {
 		let stopped = false;
