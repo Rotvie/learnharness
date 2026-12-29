@@ -1,7 +1,7 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useCallback, useSyncExternalStore } from "react";
 import { Alert } from "react-native";
-import { draftsOf, forgetImages } from "../lib/session-files";
+import { closeDrafts, draftsOf, forgetImages } from "../lib/session-files";
 import { deleteFailure, REMOTE_UNCONFIRMED } from "../lib/voice";
 import { useConnection } from "./Connection";
 
@@ -16,6 +16,8 @@ const subscribe = (listener: () => void) => {
 export const useDeletedSessions = () =>
   useSyncExternalStore(subscribe, () => deleted);
 
+const DRAFT_LEFT =
+  "It is gone from your computer. This device could not remove an unsent draft of it.";
 const WARNING = {
   voice:
     "This permanently removes the conversation and its recap from your computer, and asks ElevenLabs to delete its copy. A session you continued by text stays. This cannot be undone.",
@@ -46,12 +48,14 @@ export function useDeleteSession() {
             return;
           }
           forgetImages(id);
-          // The session is gone either way: a draft left behind is not an error.
-          await AsyncStorage.getAllKeys()
-            .then((keys) =>
-              AsyncStorage.multiRemove(draftsOf(keys, `${scope}.${id}`)),
-            )
-            .catch(() => {});
+          const own = `${scope}.${id}`;
+          closeDrafts(own);
+          try {
+            const keys = await AsyncStorage.getAllKeys();
+            await AsyncStorage.multiRemove(draftsOf(keys, own));
+          } catch {
+            Alert.alert("Session deleted", DRAFT_LEFT);
+          }
         } catch (error) {
           Alert.alert("Could not delete", deleteFailure(error));
         }

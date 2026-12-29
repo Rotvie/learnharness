@@ -1,6 +1,6 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { draftKey } from "../lib/session-files";
+import { draftClosed, draftKey } from "../lib/session-files";
 import { draftAfterSend } from "../lib/session-state";
 
 export function useDraft(scope: string, persistent = true) {
@@ -33,7 +33,9 @@ export function useDraft(scope: string, persistent = true) {
       writes.current = writes.current
         .catch(() => {})
         .then(() =>
-          next ? AsyncStorage.setItem(key, next) : AsyncStorage.removeItem(key),
+          next && !draftClosed(key)
+            ? AsyncStorage.setItem(key, next)
+            : AsyncStorage.removeItem(key),
         )
         .catch(() => {});
     },

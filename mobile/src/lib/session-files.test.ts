@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  closeDrafts,
+  draftClosed,
   draftKey,
   draftsOf,
   forgetImages,
@@ -16,6 +18,14 @@ test("a deleted session takes its own drafts and no others", () => {
     "learnharness.voice.language",
   ];
   assert.deepEqual(draftsOf([...others, ...own], "mac.chat_1"), own);
+});
+
+test("a draft write still waiting cannot come back after a deletion", () => {
+  const key = draftKey("mac.chat_2.question.q.m");
+  assert.equal(draftClosed(key), false);
+  closeDrafts("mac.chat_2");
+  assert.equal(draftClosed(key), true);
+  assert.equal(draftClosed(draftKey("mac.chat_20")), false);
 });
 
 test("a deleted session takes its images, even one still loading", () => {

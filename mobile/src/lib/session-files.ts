@@ -7,6 +7,13 @@ export function draftsOf(keys: readonly string[], scope: string): string[] {
   const own = draftKey(scope);
   return keys.filter((key) => key === own || key.startsWith(`${own}.`));
 }
+/** Sessions deleted since the app opened, as `scope`. */
+const closed = new Set<string>();
+/** Called before the drafts are removed: a write still waiting its turn would
+ * put one back. */
+export const closeDrafts = (scope: string) => void closed.add(scope);
+export const draftClosed = (key: string): boolean =>
+  [...closed].some((scope) => draftsOf([key], scope).length > 0);
 
 const IMAGES = 12;
 /** Recently shown images, so scrolling a virtualized list does not refetch. */
