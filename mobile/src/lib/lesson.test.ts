@@ -81,6 +81,8 @@ test("an answer stays hidden until its question was answered", () => {
   step({ type: "interrupted" });
   assert.match(show("s1").text, /interrupted/);
   say("learner", "Espera, una cosa", 3);
+  assert.match(show("s1").text, /interrupted/);
+  say("tutor", "Dime", 4);
   assert.match(show("s2", "una cosa").text, /Show s1 and ask first/);
   assert.ok(show("s1").board);
   tick(1);

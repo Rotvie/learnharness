@@ -118,8 +118,8 @@ export interface LiveCall {
   boards: LiveBoard[];
   /** Asked for already, for words the voice has not got to. */
   coming: LiveBoard[];
-  /** The learner spoke over this reply, and nothing newer was said yet: what it
-   * still asks for came too late. */
+  /** The learner spoke over this reply, and the tutor said nothing newer yet:
+   * what it still asks for comes too late. */
   cut: number | null;
 }
 export const emptyCall: LiveCall = {
@@ -141,13 +141,17 @@ export const seenBoards = ({ boards }: LiveCall): VoiceBoard[] =>
   }));
 /** What each finished call showed, until the computer has it. */
 export const shownIn = new Map<string, VoiceBoard[]>();
+/** Whether a tool belongs to a reply the learner already spoke over. */
+export const tooLate = ({ cut }: LiveCall, event = -1): boolean =>
+  cut !== null && event <= cut;
 export type LiveEvent =
   | { type: "message"; role: VoiceTurn["role"]; text: string; event: number }
   /** The next few words of a reply, as the tutor writes them. */
   | { type: "part"; text: string; event: number }
   /** The learner interrupted: only this much of the reply was heard. */
   | { type: "correction"; text: string; original?: string; event: number }
-  | { type: "board"; board: VoiceBoardRequest; now?: number }
+  /** `event`: the reply that asks for it. */
+  | { type: "board"; board: VoiceBoardRequest; now?: number; event?: number }
   /** Time went on: some boards may be due. */
   | { type: "tick"; captions: Captions; now: number }
   /** The learner spoke over the tutor: what was coming will not be explained. */
@@ -176,7 +180,7 @@ export function liveCall(state: LiveCall, action: LiveEvent): LiveCall {
   if (action.type === "interrupted")
     return { ...state, coming: [], cut: lastReply(state)?.event ?? -1 };
   if (action.type === "board") {
-    if (state.cut !== null) return state;
+    if (tooLate(state, action.event)) return state;
     const markdown = action.board.markdown.trim().slice(0, 4000);
     // A drawing nobody can read leaves its formula, or nothing.
     const visual = action.board.joins
@@ -190,6 +194,7 @@ export function liveCall(state: LiveCall, action: LiveEvent): LiveCall {
       state.turns.at(-1)?.role === "tutor" ? state.turns.at(-1) : undefined;
     return {
       ...state,
+      cut: null,
       coming: [
         ...state.coming,
         {
@@ -207,12 +212,13 @@ export function liveCall(state: LiveCall, action: LiveEvent): LiveCall {
       ],
     };
   }
-  // Someone said something new: the reply that was cut is behind.
+  // The tutor speaks again: the reply that was cut is behind. The learner's own
+  // words are not enough, since a tool of that reply can still follow them.
   if (
     state.cut !== null &&
-    action.type !== "correction" &&
-    ((action.type === "message" && action.role === "learner") ||
-      action.event > state.cut)
+    (action.type === "part" ||
+      (action.type === "message" && action.role === "tutor")) &&
+    action.event > state.cut
   )
     return liveCall({ ...state, cut: null }, action);
   if (action.type === "part") {

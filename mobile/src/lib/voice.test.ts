@@ -264,8 +264,18 @@ test("a board waits for the words it goes with, and an interruption drops it", (
     text: "¿Por qué?",
     event: 4,
   });
+  // A tool of the old reply can still follow the learner's words.
+  const drawn = (event: number) =>
+    step(asked, {
+      type: "board",
+      board: board("tres"),
+      now: 1600,
+      event,
+    }).coming;
+  assert.equal(late(asked).length, 0);
+  assert.equal(drawn(3).length, 0);
   // It opens the next reply, so it waits for no words.
-  assert.deepEqual(late(asked)[0].since, {
+  assert.deepEqual(drawn(5)[0].since, {
     event: -1,
     at: 0,
     letters: 0,

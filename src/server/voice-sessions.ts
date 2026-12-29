@@ -68,8 +68,8 @@ async function chooseVoice(language: VoiceLanguage): Promise<string> {
 }
 /** Work in progress, shared by every Next route module: the route that deletes
  * must see what the others are doing. */
-interface VoiceWork { reading: Map<string, Promise<VoiceRecord | null>>; sending: Map<string, Promise<string>>; tried: Map<string, number> }
-const { reading, sending, tried } = (globalThis as typeof globalThis & { __lhVoiceWork?: VoiceWork }).__lhVoiceWork ??= { reading: new Map(), sending: new Map(), tried: new Map() };
+interface VoiceWork { starting: Map<string, Promise<unknown>>; reading: Map<string, Promise<VoiceRecord | null>>; sending: Map<string, Promise<string>>; tried: Map<string, number> }
+const { starting, reading, sending, tried } = (globalThis as typeof globalThis & { __lhVoiceWork?: VoiceWork }).__lhVoiceWork ??= { starting: new Map(), reading: new Map(), sending: new Map(), tried: new Map() };
 
 const preparing = new Map<VoiceLanguage, Promise<string>>();
 /** Creates each language's agent once, and updates it when this app's definition changes. */
@@ -197,6 +197,9 @@ export function startVoiceSession(request: Request, planner?: VoicePlanner, limi
 		// A phone that names its lesson asks again until it is ready. It can also
 		// choose to start without it.
 		let lesson: VoiceLesson = { plan: null, scenes: [] };
+		// Skipping the wait just as the lesson is done must not start a second call.
+		const underway = typeof body.lesson === "string" ? starting.get(body.lesson) : undefined;
+		if (underway) return Response.json(await underway, NO_STORE);
 		if (typeof body.lesson === "string") {
 			if (!keyValue("ELEVENLABS_API_KEY")) throw new VoiceError("Add your ElevenLabs key on the computer: Settings → Providers.", 503);
 			if (body.skip === true) dropVoiceLesson(body.lesson);
@@ -207,24 +210,32 @@ export function startVoiceSession(request: Request, planner?: VoicePlanner, limi
 				lesson = ready;
 			}
 		}
-		// An app from before that says whether it can wait for a plan: the first ones give up at 20 s.
-		const waiting = new AbortController();
-		const timer = setTimeout(() => waiting.abort(), PLAN_WAIT_MS);
-		let minted: Awaited<ReturnType<typeof mintToken>>;
-		try {
-			const planning = body.lesson === undefined && body.plan === true && keyValue("ELEVENLABS_API_KEY") ? planVoiceCall({ topic, brief, language, signal: waiting.signal }, planner) : null;
-			const [token, planned] = await inTime(Promise.all([mintToken(language), planning]), limit - (Date.now() - asked));
-			minted = token;
-			if (planned) lesson = planned;
-		} finally { clearTimeout(timer); waiting.abort(); }
-		const record: VoiceRecord = {
-			version: 1, id: `voice_${randomUUID().replaceAll("-", "")}`, topic, language, chatId: chat?.id ?? null, ...(last ? { continues: last.id } : {}),
-			startedAt: new Date().toISOString(), conversationId: null, ...(minted.issuedId ? { issuedId: minted.issuedId } : {}), status: "active",
-			seconds: 0, turns: [], boards: [], understood: [], unclear: [], ...(lesson.plan ? { plan: lesson.plan } : {}), ...(lesson.scenes.length ? { scenes: lesson.scenes } : {}),
+		const begin = async () => {
+			// An app from before that says whether it can wait for a plan: the first ones give up at 20 s.
+			const waiting = new AbortController();
+			const timer = setTimeout(() => waiting.abort(), PLAN_WAIT_MS);
+			let minted: Awaited<ReturnType<typeof mintToken>>;
+			try {
+				const planning = body.lesson === undefined && body.plan === true && keyValue("ELEVENLABS_API_KEY") ? planVoiceCall({ topic, brief, language, signal: waiting.signal }, planner) : null;
+				const [token, planned] = await inTime(Promise.all([mintToken(language), planning]), limit - (Date.now() - asked));
+				minted = token;
+				if (planned) lesson = planned;
+			} finally { clearTimeout(timer); waiting.abort(); }
+			const record: VoiceRecord = {
+				version: 1, id: `voice_${randomUUID().replaceAll("-", "")}`, topic, language, chatId: chat?.id ?? null, ...(last ? { continues: last.id } : {}),
+				startedAt: new Date().toISOString(), conversationId: null, ...(minted.issuedId ? { issuedId: minted.issuedId } : {}), status: "active",
+				seconds: 0, turns: [], boards: [], understood: [], unclear: [], ...(lesson.plan ? { plan: lesson.plan } : {}), ...(lesson.scenes.length ? { scenes: lesson.scenes } : {}),
+			};
+			voiceStore.prune(Date.now() - 86_400_000);
+			voiceStore.save(record);
+			return { id: record.id, topic, token: minted.token, variables: voiceVariables(topic, brief, language, lesson.plan, last && (language === (last.language ?? "es") ? last.unclear : [])), ...(lesson.scenes.length ? { scenes: lesson.scenes } : {}) };
 		};
-		voiceStore.prune(Date.now() - 86_400_000);
-		voiceStore.save(record);
-		return Response.json({ id: record.id, topic, token: minted.token, variables: voiceVariables(topic, brief, language, lesson.plan, last && (language === (last.language ?? "es") ? last.unclear : [])), ...(lesson.scenes.length ? { scenes: lesson.scenes } : {}) }, NO_STORE);
+		const name = body.lesson;
+		if (typeof name !== "string") return Response.json(await begin(), NO_STORE);
+		// Two requests can also find it ready at once.
+		const run = starting.get(name) ?? begin().finally(() => starting.delete(name));
+		starting.set(name, run);
+		return Response.json(await run, NO_STORE);
 	});
 }
 

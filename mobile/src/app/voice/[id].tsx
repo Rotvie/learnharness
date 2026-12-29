@@ -30,6 +30,8 @@ export default function VoiceRecapScreen() {
   const { data, error, refresh } = usePolling<VoiceSession>(path);
   const deleteVoice = useDeleteVoice();
   const reported = useRef(false);
+  /** Counts the failed reports: each one tries again. */
+  const [failed, setFailed] = useState(0);
   const [sending, setSending] = useState(false);
   const [sent, setSent] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
@@ -58,6 +60,8 @@ export default function VoiceRecapScreen() {
   useEffect(() => {
     if (!conversationId || reported.current || status !== "connected") return;
     reported.current = true;
+    let retry: ReturnType<typeof setTimeout>;
+    let stopped = false;
     const boards = shownIn.get(id);
     request("POST", path, {
       conversationId,
@@ -70,8 +74,13 @@ export default function VoiceRecapScreen() {
       })
       .catch(() => {
         reported.current = false;
+        if (!stopped) retry = setTimeout(() => setFailed(failed + 1), 5000);
       });
-  }, [id, conversationId, status, request, path, refresh]);
+    return () => {
+      stopped = true;
+      clearTimeout(retry);
+    };
+  }, [id, conversationId, status, request, path, refresh, failed]);
 
   const send = async () => {
     if (!data?.chatId) return;

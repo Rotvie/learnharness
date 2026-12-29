@@ -54,6 +54,7 @@ import {
   readLanguage,
   seenBoards,
   shownIn,
+  tooLate,
   whileCalling,
   type LiveEvent,
   type VoicePreparing,
@@ -69,6 +70,7 @@ interface IncomingEvent {
   type: string;
   audio_event?: { event_id: number; alignment?: Timing };
   text_response_part?: { event_id: number; text?: string };
+  client_tool_call?: { event_id?: number };
 }
 /** The voice pauses for breath between sentences without giving the floor. */
 function useSteady(speaking: boolean): boolean {
@@ -115,6 +117,8 @@ function LiveCall() {
     now.current = liveCall(now.current, event);
     setCall(now.current);
   }, []);
+  /** The reply whose tool is about to run. */
+  const asking = useRef<number | undefined>(undefined);
   const [title, setTitle] = useState(topic ?? "Voice");
   const [error, setError] = useState<string | null>(null);
   const [paused, setPaused] = useState(false);
@@ -226,9 +230,15 @@ function LiveCall() {
         },
         clientTools: {
           show_scene: (input: Record<string, unknown>) => {
-            const { text, board } = openScene(scenes, now.current, input);
+            const event = asking.current;
+            const { text, board } = openScene(
+              scenes,
+              now.current,
+              input,
+              event,
+            );
             if (board) {
-              dispatch({ type: "board", board, now: Date.now() });
+              dispatch({ type: "board", board, now: Date.now(), event });
               setBoard(null);
             }
             return text;
@@ -242,11 +252,13 @@ function LiveCall() {
                 const report =
                   tool === "draw_plane" ? reportPlane(input) : null;
                 if (report && !report.drawn) return report.text;
-                if (now.current.cut !== null) return INTERRUPTED;
+                const event = asking.current;
+                if (tooLate(now.current, event)) return INTERRUPTED;
                 dispatch({
                   type: "board",
                   board: boardOf(tool, input),
                   now: Date.now(),
+                  event,
                 });
                 setBoard(null);
                 return report?.text;
@@ -267,6 +279,9 @@ function LiveCall() {
               event.audio_event.alignment,
               Date.now(),
             );
+          else if (event.type === "client_tool_call")
+            // Arrives here right before the tool runs.
+            asking.current = event.client_tool_call?.event_id;
           else if (event.type === "agent_chat_response_part") {
             const part = event.text_response_part;
             if (part?.text)

@@ -37,7 +37,7 @@ const folder = join(temporary, "data", "voice");
 
 type Reply = { status?: number; body?: unknown };
 let calls: { method: string; path: string; body: unknown }[] = [];
-let answer: (method: string, path: string) => Reply;
+let answer: (method: string, path: string) => Reply | Promise<Reply>;
 const upstream = (method: string, path: string): Reply => {
 	if (path.startsWith("/v1/voices/add/")) return { body: { voice_id: "added" } };
 	if (path === "/v1/convai/agents/create") return { body: { agent_id: "agent_1" } };
@@ -54,7 +54,7 @@ beforeEach(() => {
 		assert.equal(url.origin, "https://api.elevenlabs.io");
 		const method = init?.method ?? "GET", path = url.pathname + url.search;
 		calls.push({ method, path, body: init?.body ? JSON.parse(String(init.body)) : undefined });
-		const reply = answer(method, path);
+		const reply = await answer(method, path);
 		return Response.json(reply.body ?? {}, { status: reply.status ?? 200 });
 	}) as typeof fetch;
 });
@@ -727,6 +727,23 @@ describe("the plan before a call", () => {
 		assert.deepEqual(await (await startVoiceSession(post({ topic: "ECC", lesson: "lesson-ffff" }), slow)).json(), { preparing: true });
 		assert.ok(Date.now() - asked < 5_000);
 		dropVoiceLesson("lesson-ffff");
+	});
+	it("starts one call when the learner skips just as the lesson is done", async () => {
+		let release = () => {};
+		const held = new Promise<void>(resolve => { release = resolve; });
+		let tokens = 0;
+		answer = async (method, path) => { if (path.startsWith("/v1/convai/conversation/token")) { tokens++; await held; } return upstream(method, path); };
+		const body = { topic: "ECC", lesson: "lesson-gggg" };
+		const ready = startVoiceSession(post(body), async () => written);
+		for (let tries = 0; !tokens && tries < 500; tries++) await new Promise(resolve => setTimeout(resolve, 2));
+		const skipped = startVoiceSession(post({ ...body, skip: true }), async () => written);
+		await new Promise(resolve => setTimeout(resolve, 5));
+		release();
+		const [first, second] = await Promise.all([ready, skipped].map(async response => await (await response).json() as { id: string }));
+		assert.equal(first!.id, second!.id);
+		assert.equal(tokens, 1);
+		// Trying again after a call that could not connect is another one.
+		assert.notEqual((await (await startVoiceSession(post(body), async () => written)).json() as { id: string }).id, first!.id);
 	});
 	it("takes the boards of the recap from the phone, which knows what was seen", async () => {
 		const seen = [{ title: "Ciclo", markdown: "", visual: { tool: "draw_flow", steps: ["a", "b"] } }];

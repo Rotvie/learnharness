@@ -6,6 +6,7 @@ import { readVisual, reportPlane, type Point } from "./visual";
 import {
   boardOf,
   timesSpoken,
+  tooLate,
   type LiveCall,
   type VoiceBoardRequest,
   type VoiceLanguage,
@@ -128,15 +129,18 @@ export function catalogue(
   );
 }
 
-export const INTERRUPTED = "Not shown: the learner interrupted.";
+export const INTERRUPTED =
+  "Not shown: the learner interrupted. Answer them first, then show it.";
 /** Answers show_scene. Without a board, the one in sight stays. Only what came
  * on screen counts as shown: an interruption can drop a board asked for. */
 export function openScene(
   scenes: Scene[],
   call: LiveCall,
   input: Record<string, unknown>,
+  /** The reply that asks for it. */
+  event?: number,
 ): { text: string; board?: VoiceBoardRequest } {
-  if (call.cut !== null) return { text: INTERRUPTED };
+  if (tooLate(call, event)) return { text: INTERRUPTED };
   const scene = scenes.find(({ id }) => id === input.id);
   if (!scene)
     return {
