@@ -25,6 +25,7 @@ type Pending = {
   reject: (reason: Error) => void;
   timer: ReturnType<typeof setTimeout>;
 };
+export type RequestMethod = "GET" | "POST" | "DELETE";
 export class RpcError extends Error {
   constructor(
     message: string,
@@ -33,6 +34,11 @@ export class RpcError extends Error {
     super(message);
   }
 }
+
+/** What a screen may still show after a failed read. A lost connection keeps the
+ * last content; once the computer says it is gone, nothing may bring it back. */
+export const keptAfter = <T>(error: unknown, data: T | null): T | null =>
+  error instanceof RpcError && error.status === 404 ? null : data;
 
 /** Every reconnect gets fresh keys. Mutations are never replayed automatically. */
 export class MobileTransport {
@@ -221,7 +227,7 @@ export class MobileTransport {
     this.socket.send(JSON.stringify(this.channel.seal(payload)));
   }
 
-  request<T>(method: "GET" | "POST", path: string, body?: unknown): Promise<T> {
+  request<T>(method: RequestMethod, path: string, body?: unknown): Promise<T> {
     // Starting a call waits while the computer prepares the lesson.
     const patience =
       method === "POST" && path === "/api/mobile/voice" ? 35000 : 20000;

@@ -99,6 +99,7 @@ failure. If a send times out, refresh the session before sending again.
 
 - Search and filter teaching, practice and voice sessions in one list, start a new
   one, and read replies. **Continue** reopens the latest session waiting for you.
+- Delete a voice conversation: hold it in the list, or open it and tap the bin.
 - On an iPad at least 1000 points wide, the list stays beside the open session.
 - Answer native single/multiple choice, preference and free-recall questions,
   including confidence, reasoning and “I don't know”; work through practice

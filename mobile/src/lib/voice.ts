@@ -1,5 +1,6 @@
 /** The live call as the phone sees it. The saved record, read back from
  * ElevenLabs by the computer, replaces it once the call ends. */
+import { RpcError } from "./transport";
 import { readVisual } from "./visual";
 
 /** The language the tutor speaks, by its own name. */
@@ -227,4 +228,18 @@ export function followUp(
   return language === "en"
     ? `I talked through "${topic}" with the voice tutor, and this is still open for me:\n${points}\n\nHelp me work it out, starting from the basics.`
     : `Conversé por voz sobre «${topic}» y esto me quedó pendiente:\n${points}\n\nAyúdame a resolverlo, empezando por lo más básico.`;
+}
+
+export const REMOTE_UNCONFIRMED =
+  "It is gone from your computer. ElevenLabs could not confirm that it deleted its copy.";
+/** Why a conversation was not deleted. A computer from before this existed
+ * refuses the request itself, with these words. */
+export function deleteFailure(error: unknown): string {
+  if (
+    error instanceof RpcError &&
+    error.status === 403 &&
+    error.message === "Request unavailable on mobile"
+  )
+    return "Update LearnHarness on your computer to delete conversations from here.";
+  return error instanceof Error ? error.message : "Try again.";
 }

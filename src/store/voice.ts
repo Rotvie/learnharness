@@ -26,9 +26,36 @@ export const voiceStore = {
 		const record = readJson(id) as VoiceRecord | null;
 		return record?.version === 1 && record.id === id ? record : null;
 	},
+	/** False only when the disk says there is no such file. A folder that
+	 * cannot be looked into counts as holding it. */
+	mayExist(id: string): boolean {
+		if (!ID.test(id)) return false;
+		try { fs.statSync(fileFor(id)); return true; }
+		catch (error) { return (error as NodeJS.ErrnoException).code !== "ENOENT"; }
+	},
+	validId: (id: string): boolean => ID.test(id),
+	/** Writes a whole record. Only starting a call creates one; anything that
+	 * changes a saved record goes through `update`. */
 	save(record: VoiceRecord): void {
 		if (!ID.test(record.id)) throw new Error("Invalid voice session id");
 		writeJson(record.id, record);
+		emit("voice-changed", {});
+	},
+	/** Changes the record as it is on disk now, or answers null when it was
+	 * deleted. It never waits between reading and writing, so work that ends
+	 * late cannot bring a deleted conversation back. */
+	update(id: string, change: (record: VoiceRecord) => Partial<VoiceRecord>): VoiceRecord | null {
+		const record = voiceStore.get(id);
+		if (!record) return null;
+		const next = { ...record, ...change(record) };
+		voiceStore.save(next);
+		return next;
+	},
+	/** Throws when the file is there and cannot be removed. */
+	remove(id: string): void {
+		if (!ID.test(id)) throw new Error("Invalid voice session id");
+		fs.rmSync(fileFor(id), { force: true });
+		removeLeftoverTemps(fileFor(id));
 		emit("voice-changed", {});
 	},
 	list(): VoiceRecord[] {

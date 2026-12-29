@@ -4,7 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { MenuShell } from "@/components/menu-shell";
-import { DeleteFolderDialog, DeleteSessionDialog, folderDeleteCopy, type DeleteDialogCopy } from "@/components/delete-session-dialog";
+import { DeleteFolderDialog, DeleteSessionDialog, DeleteVoiceDialog, folderDeleteCopy, VOICE_REMOTE_UNCONFIRMED, type DeleteDialogCopy } from "@/components/delete-session-dialog";
 import { SessionKindIcon, useKindCatalog } from "@/components/session-kind-icon";
 import { isPluginSessionKindId } from "@/src/core";
 import { matchesSessionFilter, recordOfKind, sessionFilters, sessionKindOf, type CatalogSessionKind, type SessionFilter } from "@/components/session-kind-catalog";
@@ -394,11 +394,12 @@ export function SessionRow({
 }
 
 /** One spoken conversation from the phone, in the same list as the sessions.
- *  It opens its recap; it holds no turn, folder or context menu. */
-export function VoiceRow({ entry, active, onOpen, kbdSelected = false, compact = false }: {
+ *  It opens its recap and can be deleted; it holds no turn or folder. */
+export function VoiceRow({ entry, active, onOpen, onContextMenu, kbdSelected = false, compact = false }: {
 	entry: VoiceEntry;
 	active: boolean;
 	onOpen: () => void;
+	onContextMenu?: (e: React.MouseEvent<HTMLButtonElement>) => void;
 	kbdSelected?: boolean;
 	compact?: boolean;
 }) {
@@ -406,6 +407,7 @@ export function VoiceRow({ entry, active, onOpen, kbdSelected = false, compact =
 		<button
 			type="button"
 			onClick={onOpen}
+			onContextMenu={onContextMenu}
 			data-testid={kbdSelected ? "voice-row-kbd" : "voice-row"}
 			data-session-id={entry.id}
 			className={cn(
@@ -679,8 +681,10 @@ function SessionsSidebar() {
 	const ctxAnchorRef = useRef<HTMLElement | null>(null);
 	const [renamingId, setRenamingId] = useState<string | null>(null);
 	const [deleting, setDeleting] = useState<ChatListItem | null>(null);
+	const [deletingVoice, setDeletingVoice] = useState<VoiceEntry | null>(null);
+	const ctxVoice = talks.find((talk) => talk.id === ctxChatId);
 
-	const openContext = (e: React.MouseEvent<HTMLButtonElement>, chat: ChatListItem) => {
+	const openContext = (e: React.MouseEvent<HTMLButtonElement>, chat: SidebarEntry) => {
 		e.preventDefault(); // suppress the native menu
 		ctxAnchorRef.current = e.currentTarget;
 		setCtxFolderId(null);
@@ -741,6 +745,13 @@ function SessionsSidebar() {
 		},
 		[pathname, router],
 	);
+
+	// The list itself follows the server's `voice-changed`.
+	const onVoiceDeleted = useCallback((id: string, remote: boolean) => {
+		setDeletingVoice(null);
+		if (pathname === `/voice/${id}`) router.push("/");
+		if (!remote) reportFolderFailure(VOICE_REMOTE_UNCONFIRMED);
+	}, [pathname, router, reportFolderFailure]);
 
 	useEffect(() => {
 		const onFocusSearch = () => {
@@ -844,7 +855,8 @@ function SessionsSidebar() {
 				return (
 					<div key={c.id} {...folderDrop.dropProps(null)}>
 						<VoiceRow entry={c} compact={compactSessionList} active={pathname === entryHref(c)} kbdSelected={kbdId === c.id}
-							onOpen={() => { setKbdIndex(null); router.push(entryHref(c)); }} />
+							onOpen={() => { setKbdIndex(null); router.push(entryHref(c)); }}
+							onContextMenu={(e) => openContext(e, c)} />
 					</div>
 				);
 			}
@@ -1190,6 +1202,8 @@ function SessionsSidebar() {
 						    hairline — the block is info + a stateful affordance, the
 						    actions above it. Fetched on menu open (the block mounts WITH
 						    the menu); 409 = benign. Renders nothing on a failed read. */}
+						{/* A spoken conversation can only be deleted. */}
+						{!ctxVoice && <>
 						<button
 							type="button"
 							data-testid="ctx-rename"
@@ -1223,12 +1237,14 @@ function SessionsSidebar() {
 						>
 							Export as Markdown…
 						</button>
+						</>}
 						<button
 							type="button"
 							data-testid="ctx-delete"
 							onClick={() => {
 								const target = chats?.find((c) => c.id === ctxChatId);
 								if (target) setDeleting(target);
+								else if (ctxVoice) setDeletingVoice(ctxVoice);
 								setCtxChatId(null);
 							}}
 							className="flex items-center rounded-lg px-2.5 py-1.5 text-left text-muted-foreground/80 transition-colors hover:bg-accent hover:text-foreground"
@@ -1295,6 +1311,7 @@ function SessionsSidebar() {
 					onClose={() => setDeleting(null)}
 					onDeleted={onDeleted}
 				/>
+				<DeleteVoiceDialog talk={deletingVoice} onClose={() => setDeletingVoice(null)} onDeleted={onVoiceDeleted} />
 				<DeleteFolderDialog
 					folder={deletingFolder}
 					onClose={() => setDeletingFolder(null)}

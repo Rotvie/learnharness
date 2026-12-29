@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AppState } from "react-native";
 import { useFocusEffect } from "expo-router";
+import { keptAfter } from "../lib/transport";
 import { useConnection } from "./Connection";
 
 export function usePolling<T extends object>(path: string) {
@@ -30,12 +31,14 @@ export function usePolling<T extends object>(path: string) {
         dataRef.current = response;
       }
     } catch (e) {
-      if (version === generation.current)
+      if (version === generation.current) {
+        dataRef.current = keptAfter(e, dataRef.current);
         setState({
           key,
           data: dataRef.current,
           error: e instanceof Error ? e.message : "Could not refresh.",
         });
+      }
     } finally {
       if (version === generation.current) pending.current = false;
     }

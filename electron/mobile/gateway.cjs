@@ -24,6 +24,7 @@ function addresses() {
 }
 function allowedRequest(method, route) {
   if (method === 'GET' && typeof route === 'string' && /^\/api\/mobile\/chats\/[A-Za-z0-9_-]{1,128}\/images\/[a-f0-9]{32}$/.test(route)) return true;
+  if (method === 'DELETE') return typeof route === 'string' && /^\/api\/mobile\/voice\/[A-Za-z0-9_-]{1,128}$/.test(route);
   return ['GET', 'POST'].includes(method) && typeof route === 'string' && /^\/api\/mobile\/(?:chats|voice)(?:\/[A-Za-z0-9_-]{1,128})?$/.test(route);
 }
 const ACTIVITY_ROUTE = '/api/mobile/activity';
@@ -83,7 +84,7 @@ function createMobileGateway({ directory, backendOrigin, desktopSecret, onChange
       const status = recordActivity(connection, body);
       send(ws, connection.crypto, { type:'response',id,status,body: status === 200 ? { ok:true } : { error:'Activity not recorded' } }); return;
     }
-    if (typeof id !== 'string' || !/^[A-Za-z0-9_-]{1,80}$/.test(id) || !allowedRequest(method, route) || (method === 'GET' && body !== undefined)) { send(ws, connection.crypto, { type: 'response', id: typeof id === 'string' ? id.slice(0,80) : '', status: 403, body: { error: 'Request unavailable on mobile' } }); return; }
+    if (typeof id !== 'string' || !/^[A-Za-z0-9_-]{1,80}$/.test(id) || !allowedRequest(method, route) || (method !== 'POST' && body !== undefined)) { send(ws, connection.crypto, { type: 'response', id: typeof id === 'string' ? id.slice(0,80) : '', status: 403, body: { error: 'Request unavailable on mobile' } }); return; }
     if (connection.requests.has(id) || connection.requests.size >= 8) { send(ws, connection.crypto, { type:'response',id,status:429,body:{error:'Too many requests'} }); return; }
     const controller = new AbortController();
     connection.requests.set(id, controller);

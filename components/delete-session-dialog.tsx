@@ -295,6 +295,63 @@ export function DeleteSessionBody({
 	);
 	return renderFrame ? renderFrame(frame) : frame;
 }
+export const VOICE_DELETE_COPY: DeleteDialogCopy = {
+	label: "Delete voice conversation",
+	testid: "delete-voice-dialog",
+	heading: "Delete voice conversation?",
+	body: "This permanently removes the conversation and its recap from this computer, and asks ElevenLabs to delete its copy. A session you continued by text stays. This cannot be undone.",
+	traces: null,
+};
+export const VOICE_REMOTE_UNCONFIRMED = "Deleted from this computer. Could not confirm that ElevenLabs deleted its copy.";
+
+/** A spoken conversation's Delete, on the session dialog's surface. */
+export function DeleteVoiceDialog({ talk, onClose, onDeleted }: {
+	/** The conversation up for deletion; null = closed. */
+	talk: { id: string; title: string } | null;
+	onClose: () => void;
+	/** `remote` is false when ElevenLabs may still hold its copy. */
+	onDeleted: (id: string, remote: boolean) => void;
+}) {
+	const [busy, setBusy] = useState(false);
+	const [failure, setFailure] = useState<{ code: string; error: string } | null>(null);
+	useEffect(() => {
+		if (!talk) {
+			setBusy(false);
+			setFailure(null);
+		}
+	}, [talk]);
+	if (!talk) return null;
+
+	const run = async () => {
+		if (busy) return;
+		setBusy(true);
+		setFailure(null);
+		try {
+			const res = await fetch(`/api/voice/${encodeURIComponent(talk.id)}`, { method: "DELETE" });
+			const body = (await res.json()) as { error?: string; remote?: boolean };
+			if (res.ok) { onDeleted(talk.id, body.remote === true); return; }
+			setFailure({ code: "error", error: body.error ?? `Delete failed (${res.status})` });
+		} catch {
+			setFailure({ code: "network", error: "Delete failed — network error. Try again." });
+		}
+		setBusy(false);
+	};
+	return <DeleteSessionBody
+		chat={talk}
+		copy={VOICE_DELETE_COPY}
+		traces={false}
+		busy={busy}
+		failure={failure}
+		onTraces={() => {}}
+		onClose={onClose}
+		onRun={() => void run()}
+		renderFrame={(frame) => <HostDialog open frame={frame} onClose={() => {
+			if (busy) return "blocked";
+			onClose(); return "closed";
+		}} backdropProps={{ className: "fixed inset-0 z-50 flex items-center justify-center bg-background/80" }}>{frame.props.children}</HostDialog>}
+	/>;
+}
+
 /** The sidebar's folder Delete, on the session dialog's surface: the same
  *  unchecked traces box, the same retryable-failure line. */
 export function DeleteFolderDialog({

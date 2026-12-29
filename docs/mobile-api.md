@@ -49,6 +49,13 @@ keeps the API key, owns one agent per language and mints one call token at a tim
 - `GET /api/mobile/voice/:id` → the record: `status` (`active`, `processing`,
   `done` or `lost`), `turns`, `boards`, `understood`, `unclear`, `busy`, and
   `language`, missing in records older than the choice (Spanish).
+- `DELETE /api/mobile/voice/:id` → `{ok,remote}`. Removes the record, then asks
+  ElevenLabs to delete its copy; `remote` is false when that is not confirmed.
+  The copy is only deleted when the id the phone reported is the one ElevenLabs
+  issued with this call's token, so records older than that check stay
+  unconfirmed. 409 while the call may be running (up to 25 minutes) or while
+  its recap is being sent to a session. The linked session and later
+  conversations stay. Repeating it succeeds.
 
 During the call the tutor fills a board through four client tools:
 `show_on_screen` (Markdown and LaTeX), `draw_plane`, `draw_bars` and
@@ -67,7 +74,8 @@ They never enter the graph, and open points reach a study session only when the
 learner sends them.
 
 The desktop window reads the same records through `GET /api/voice` and
-`GET /api/voice/:id`, where `chat` is the linked session if it still exists.
+`GET /api/voice/:id`, where `chat` is the linked session if it still exists, and
+deletes them through `DELETE /api/voice/:id`.
 `POST /api/voice/:id/continue` → `{chatId}` sends the recap to that session, or
 to a new one it is then linked to. It sends once: `sentAt` marks it, and later
 calls only answer with the session. Every saved change emits `voice-changed`.

@@ -26,6 +26,9 @@ export interface VoiceRecord {
 	startedAt: string;
 	/** Known once the phone connects. The call can be recovered from it. */
 	conversationId: string | null;
+	/** The call id ElevenLabs gave this computer with the call's token. Only a
+	 * call it issued for this record is ever deleted there. */
+	issuedId?: string;
 	/** active: on the phone. processing: ended, recap pending. lost: no longer on ElevenLabs. */
 	status: "active" | "processing" | "done" | "lost";
 	seconds: number;
@@ -41,7 +44,7 @@ export interface VoiceRecord {
 /** One conversation in a list. */
 export type VoiceSummary = Pick<VoiceRecord, "id" | "topic" | "startedAt" | "status" | "seconds">;
 /** The recap this computer shows. */
-export type VoiceRecap = Omit<VoiceRecord, "version" | "conversationId" | "plan"> & {
+export type VoiceRecap = Omit<VoiceRecord, "version" | "conversationId" | "issuedId" | "plan"> & {
 	/** The study session it belongs to, while that session exists. */
 	chat: { id: string; title: string } | null;
 	busy: boolean;

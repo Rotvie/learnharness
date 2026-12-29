@@ -19,6 +19,7 @@ import {
 } from "lucide-react-native";
 import { usePolling } from "../state/usePolling";
 import { useConnection } from "../state/Connection";
+import { useDeletedVoice, useDeleteVoice } from "../state/useDeleteVoice";
 import {
   continueTarget,
   entryMeta,
@@ -62,7 +63,12 @@ export function SessionList({ sidebar }: { sidebar?: boolean }) {
   };
   const [picked, setPicked] = useState<SessionFilter>("all");
   const [query, setQuery] = useState("");
-  const talks = voice.data?.sessions;
+  const deleted = useDeletedVoice();
+  const deleteVoice = useDeleteVoice();
+  const talks = useMemo(
+    () => voice.data?.sessions.filter(({ id }) => !deleted.has(id)),
+    [voice.data, deleted],
+  );
   // Without talks there is no Voice filter to turn off again.
   const filter = picked === "voice" && !talks?.length ? "all" : picked;
   const entries = useMemo(
@@ -199,6 +205,13 @@ export function SessionList({ sidebar }: { sidebar?: boolean }) {
           const meta = entryMeta(item);
           const current = !!sidebar && pathname === href;
           const title = item.title || "Untitled session";
+          const remove =
+            item.kind === "voice"
+              ? () =>
+                  deleteVoice({ id: item.id, title }, () => {
+                    if (current) router.replace("/");
+                  })
+              : undefined;
           return (
             <Pressable
               accessibilityRole="button"
@@ -208,6 +221,11 @@ export function SessionList({ sidebar }: { sidebar?: boolean }) {
               onPress={() => {
                 if (!current) open(href);
               }}
+              onLongPress={remove}
+              accessibilityActions={
+                remove && [{ name: "delete", label: "Delete" }]
+              }
+              onAccessibilityAction={remove}
               style={({ pressed }) => [
                 styles.session,
                 (pressed || current) && { backgroundColor: colors.tint },

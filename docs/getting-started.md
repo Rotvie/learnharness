@@ -45,6 +45,8 @@ Add an [ElevenLabs API key](https://elevenlabs.io/app/settings/api-keys) with El
 
 Finished conversations are saved on this computer and appear in its session list too, with a **Voice** filter. Open one to read what you explained, what is still open and the full conversation. On the phone, **Keep talking** starts a new call that begins with what is still open and knows what you already explained. **Continue by text** sends those points to the study session it started from, as your message; on the computer it can also open a new session. Conversations never count as answered exercises and never enter the plan or the graph by themselves.
 
+To delete a conversation, right-click it in the computer's session list, or on the phone hold it in the list or open it and tap the bin. It cannot be undone. The copy on ElevenLabs is deleted too; if that cannot be confirmed, the app says so. The study session you continued it in stays.
+
 ## Dictation
 
 Choose an engine under **Settings → Providers → Dictation**. Existing Deepgram setups continue to work without changing settings; otherwise choose an engine explicitly, even if you already have API keys for other services.

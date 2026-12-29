@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { after, afterEach, beforeEach, describe, it } from "node:test";
+import { after, afterEach, beforeEach, describe, it, mock } from "node:test";
 import { fauxAssistantMessage, fauxText, fauxThinking, fauxToolCall } from "@earendil-works/pi-ai";
 import type { LhMessage } from "../src/core/native-messages.ts";
+import type { VoiceRecord } from "../src/core/voice.ts";
 import type { VoicePlanner } from "../src/server/voice-plan.ts";
 
 const temporary = mkdtempSync(join(tmpdir(), "lh-voice-"));
@@ -401,6 +403,149 @@ describe("voice on the computer", () => {
 	it("writes only the points that exist", () => {
 		assert.doesNotMatch(voiceFollowUp({ topic: "PCA", understood: [], unclear: ["x"] }), /Pude explicar/);
 		assert.match(voiceFollowUp({ topic: "PCA", understood: ["y"], unclear: [] }), /Compruébalo/);
+	});
+});
+
+describe("deleting a conversation", () => {
+	const at = (id: string) => join(folder, `${id}.json`);
+	const remove = (id: string) => one.DELETE(new Request("http://x", { method: "DELETE" }), context(id));
+	const save = (overrides: Partial<VoiceRecord> = {}) => {
+		const id = `voice_${Math.random().toString(36).slice(2).padEnd(12, "0")}`;
+		voiceStore.save({ version: 1, id, topic: "PCA", chatId: null, startedAt: "2026-12-27T21:00:00.000Z", conversationId: "conv_1", issuedId: "conv_1", status: "done", seconds: 60, turns: [], boards: [], understood: [], unclear: ["x"], ...overrides });
+		return id;
+	};
+	const deletions = () => calls.filter(call => call.method === "DELETE").map(call => call.path);
+	const accepts = (method: string, path: string) => method === "DELETE" ? {} : upstream(method, path);
+	/** Holds the next request that matches until released. */
+	const hold = (matches: (method: string, path: string) => boolean) => {
+		const answered = globalThis.fetch, gate = Promise.withResolvers<void>(), reached = Promise.withResolvers<void>();
+		globalThis.fetch = (async (input: string, init?: RequestInit) => {
+			const response = await answered(input, init);
+			if (matches(init?.method ?? "GET", new URL(input).pathname)) { reached.resolve(); await gate.promise; }
+			return response;
+		}) as typeof fetch;
+		return { reached: reached.promise, release: gate.resolve };
+	};
+
+	it("removes the record here and on ElevenLabs, announces it, and can be repeated", async () => {
+		answer = accepts;
+		const id = save();
+		const seen: string[] = [];
+		const stop = subscribe(event => { seen.push(event.type); });
+		const response = await desktopOne.DELETE(new Request("http://x", { method: "DELETE" }), context(id));
+		stop();
+		assert.deepEqual(await response.json(), { ok: true, remote: true });
+		assert.deepEqual(seen, ["voice-changed"]);
+		assert.equal(existsSync(at(id)), false);
+		assert.deepEqual(deletions(), ["/v1/convai/conversations/conv_1"]);
+		assert.equal((await one.GET(new Request("http://x"), context(id))).status, 404);
+		assert.equal((await one.POST(post({ conversationId: "conv_1", ended: true }), context(id))).status, 404);
+		assert.equal((await remove(id)).status, 200);
+		assert.equal(deletions().length, 1);
+		assert.equal(existsSync(at(id)), false);
+	});
+	it("remembers the id ElevenLabs issued, and never shows it", async () => {
+		answer = (method, path) => path.startsWith("/v1/convai/conversation/token") ? { body: { token: "t", conversation_id: "conv_issued" } } : upstream(method, path);
+		const start = await begin();
+		assert.equal(voiceStore.get(start.id)?.issuedId, "conv_issued");
+		assert.doesNotMatch(JSON.stringify(start), /conv_issued/);
+		assert.doesNotMatch(await (await one.POST(post({ conversationId: "conv_issued" }), context(start.id))).text(), /conv_issued/);
+	});
+	it("never deletes on ElevenLabs a call it did not issue for this record", async () => {
+		answer = accepts;
+		for (const issuedId of [undefined, "conv_other"]) {
+			const id = save({ issuedId });
+			assert.deepEqual(await (await remove(id)).json(), { ok: true, remote: false });
+			assert.equal(existsSync(at(id)), false);
+		}
+		assert.deepEqual(deletions(), []);
+	});
+	it("still deletes here when ElevenLabs fails, and says so", async () => {
+		for (const [status, remote] of [[500, false], [401, false], [404, true]] as const) {
+			answer = () => ({ status });
+			const id = save();
+			assert.deepEqual(await (await remove(id)).json(), { ok: true, remote });
+			assert.equal(existsSync(at(id)), false);
+		}
+		delete process.env.ELEVENLABS_API_KEY;
+		assert.equal((await (await remove(save())).json()).remote, false);
+	});
+	it("claims nothing about a lost call it cannot check", async () => {
+		answer = accepts;
+		assert.equal((await (await remove(save({ status: "lost", issuedId: undefined }))).json()).remote, false);
+		assert.deepEqual(deletions(), []);
+		answer = () => ({ status: 404 });
+		assert.equal((await (await remove(save({ status: "lost" }))).json()).remote, true);
+	});
+	it("refuses a call that may be running, and frees a stuck one", async () => {
+		answer = accepts;
+		const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+		for (const status of ["active", "processing"] as const) {
+			const running = save({ status, startedAt: ago(24) });
+			assert.equal((await remove(running)).status, 409);
+			assert.ok(existsSync(at(running)));
+			assert.equal((await remove(save({ status, startedAt: ago(26) }))).status, 200);
+		}
+		assert.equal(deletions().length, 2);
+	});
+	it("refuses bad ids, and never calls an unreadable record deleted", async () => {
+		for (const id of ["../../auth", "agent", "voice_x"]) assert.equal((await remove(id)).status, 400);
+		const id = save();
+		writeFileSync(at(id), "{broken");
+		assert.equal((await remove(id)).status, 500);
+		assert.ok(existsSync(at(id)));
+		// The folder itself cannot be looked into.
+		rmSync(at(id));
+		const denied = mock.method(fs, "statSync", () => { throw Object.assign(new Error("denied"), { code: "EACCES" }); });
+		try { assert.equal((await remove(id)).status, 500); } finally { denied.mock.restore(); }
+		assert.equal((await remove(id)).status, 200);
+	});
+	it("does not come back when its recap arrives late, or fails to", async () => {
+		for (const reply of [{ body: { status: "done", transcript: [] } }, { body: { status: "processing" } }, { status: 404 }] as Reply[]) {
+			const id = save({ status: "processing" });
+			answer = (method, path) => method === "DELETE" ? {} : path.endsWith("/conversations/conv_1") ? reply : upstream(method, path);
+			const held = hold((method, path) => method === "GET" && path.endsWith("/conversations/conv_1"));
+			const reading = one.GET(new Request("http://x"), context(id));
+			await held.reached;
+			assert.equal((await remove(id)).status, 200);
+			held.release();
+			assert.equal((await reading).status, 404);
+			assert.equal(existsSync(at(id)), false);
+		}
+	});
+	it("does not come back when the phone's report is still arriving", async () => {
+		answer = accepts;
+		const id = save();
+		const body = Promise.withResolvers<unknown>();
+		const report = one.POST({ json: () => body.promise } as Request, context(id));
+		assert.equal((await remove(id)).status, 200);
+		body.resolve({ conversationId: "conv_1", ended: true });
+		assert.equal((await report).status, 404);
+		assert.equal(existsSync(at(id)), false);
+	});
+	it("waits for a recap being sent, also from another route module, and keeps the session", async () => {
+		answer = accepts;
+		stores.settingsStore.writeSettings({ version: 1, models: Object.fromEntries(["strong", "cheap", "vision"].map(slot => [slot, { model: { provider: "anthropic", id: "x" }, thinkingLevel: "medium" }])) } as never);
+		const id = save();
+		const turn = Promise.withResolvers<Response>();
+		const sending = continueVoiceSession(id, () => turn.promise);
+		// Next.js can load one copy of this module per route.
+		const copy = `../src/server/voice-sessions.ts?copy=1`;
+		const other = await import(copy) as typeof import("../src/server/voice-sessions.ts");
+		assert.notEqual(other.continueVoiceSession, continueVoiceSession, "a second copy of the module");
+		assert.equal((await other.deleteVoiceSession(id)).status, 409);
+		turn.resolve(Response.json({ ok: true }));
+		const { chatId } = await (await sending).json();
+		assert.equal((await other.deleteVoiceSession(id)).status, 200);
+		assert.ok(getChat(chatId));
+	});
+	it("leaves the conversations that went on from it", async () => {
+		answer = accepts;
+		const first = save(), second = save({ continues: first });
+		await remove(first);
+		assert.equal(voiceStore.get(second)?.continues, first);
+		assert.equal((await list.POST(post({ fromId: second }))).status, 200);
+		assert.equal((await list.POST(post({ fromId: first }))).status, 404);
 	});
 });
 
