@@ -42,11 +42,13 @@ async function api(method: string, route: string, body?: unknown, patience = 20_
 	if (response.ok) return await response.json().catch(() => ({})) as Record<string, unknown>;
 	const detail = (await response.text()).slice(0, 500);
 	console.error(`[voice] ElevenLabs ${method} ${route.split("?")[0]} ${response.status}: ${detail}`);
-	const reason = response.status === 401 ? "ElevenLabs refused the key. Check it, and its ElevenAgents permission, on the computer."
-		: response.status === 402 || /quota|credit/i.test(detail) ? "Your ElevenLabs minutes have run out."
+	// Nothing left to spend also comes as a 401, so it is told apart from a refused key.
+	const spent = response.status === 402 || (response.status === 401 ? /quota_exceeded/ : /quota|credit/i).test(detail);
+	const reason = spent ? "Your ElevenLabs minutes have run out."
+		: response.status === 401 ? "ElevenLabs refused the key. Check it, and its ElevenAgents permission, on the computer."
 			: response.status === 429 ? "ElevenLabs is busy. Try again in a moment."
 				: `ElevenLabs could not do this (${response.status}).`;
-	throw new VoiceError(reason, 502, response.status);
+	throw new VoiceError(reason, 502, spent ? 402 : response.status);
 }
 async function respond(run: () => Promise<Response>): Promise<Response> {
 	try { return await run(); }
@@ -115,13 +117,19 @@ async function mintToken(language: VoiceLanguage): Promise<{ token: string; issu
 }
 
 /** Asked before a wait, so nobody waits for a lesson that cannot be given. An
- * account that cannot be read says nothing: the call itself will tell. */
+ * account that cannot be read says nothing: the call itself will tell.
+ * The account only counts the plan's credits, not a prepaid top-up, so once the
+ * plan is spent one letter is spoken (one credit): only a refusal ends it here. */
 async function checkMinutes(): Promise<void> {
 	let plan: Record<string, unknown>;
 	try { plan = await api("GET", "/v1/user/subscription", undefined, 5_000); } catch { return; }
 	const { character_count: used, character_limit: limit, next_character_count_reset_unix: reset } = plan;
 	if (typeof used !== "number" || typeof limit !== "number" || used < limit || plan.can_extend_character_limit === true) return;
-	const back = typeof reset === "number" ? ` They come back on ${new Date(reset * 1000).toLocaleDateString("en-US", { month: "long", day: "numeric" })}.` : "";
+	try {
+		await api("POST", `/v1/text-to-speech/${ENGLISH_VOICE}`, { text: "a", model_id: "eleven_flash_v2_5" }, 5_000);
+		return;
+	} catch (error) { if (!(error instanceof VoiceError) || error.upstream !== 402) return; }
+	const back = typeof reset === "number" ? ` They come back on ${new Date(reset * 1000).toLocaleDateString("en-US", { month: "long", day: "numeric" })}, or sooner with a top-up on ElevenLabs.` : "";
 	throw new VoiceError(`Your ElevenLabs minutes have run out.${back}`, 402);
 }
 
