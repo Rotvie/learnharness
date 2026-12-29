@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { after, afterEach, beforeEach, describe, it } from "node:test";
+import { after, afterEach, beforeEach, describe, it, mock } from "node:test";
 import { fauxAssistantMessage, fauxText, fauxThinking, fauxToolCall } from "@earendil-works/pi-ai";
 import type { LhMessage } from "../src/core/native-messages.ts";
 import type { VoiceRecord } from "../src/core/voice.ts";
@@ -468,6 +469,12 @@ describe("deleting a conversation", () => {
 		}
 		delete process.env.ELEVENLABS_API_KEY;
 		assert.equal((await (await remove(save())).json()).remote, false);
+	});
+	it("claims nothing about a lost call it cannot check", async () => {
+		answer = accepts;
+		assert.equal((await (await remove(save({ status: "lost", issuedId: undefined }))).json()).remote, false);
+		assert.deepEqual(deletions(), []);
+		answer = () => ({ status: 404 });
 		assert.equal((await (await remove(save({ status: "lost" }))).json()).remote, true);
 	});
 	it("refuses a call that may be running, and frees a stuck one", async () => {
@@ -487,6 +494,11 @@ describe("deleting a conversation", () => {
 		writeFileSync(at(id), "{broken");
 		assert.equal((await remove(id)).status, 500);
 		assert.ok(existsSync(at(id)));
+		// The folder itself cannot be looked into.
+		rmSync(at(id));
+		const denied = mock.method(fs, "statSync", () => { throw Object.assign(new Error("denied"), { code: "EACCES" }); });
+		try { assert.equal((await remove(id)).status, 500); } finally { denied.mock.restore(); }
+		assert.equal((await remove(id)).status, 200);
 	});
 	it("does not come back when its recap arrives late, or fails to", async () => {
 		for (const reply of [{ body: { status: "done", transcript: [] } }, { body: { status: "processing" } }, { status: 404 }] as Reply[]) {

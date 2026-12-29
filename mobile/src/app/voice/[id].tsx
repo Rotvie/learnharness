@@ -27,9 +27,7 @@ export default function VoiceRecapScreen() {
   }>();
   const { request, status } = useConnection();
   const path = `/api/mobile/voice/${encodeURIComponent(id)}`;
-  const { data: read, error, gone, refresh } = usePolling<VoiceSession>(path);
-  // Deleted on the computer: its content must not stay on screen.
-  const data = gone ? null : read;
+  const { data, error, refresh } = usePolling<VoiceSession>(path);
   const deleteVoice = useDeleteVoice();
   const reported = useRef(false);
   const [sending, setSending] = useState(false);

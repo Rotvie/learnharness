@@ -26,8 +26,13 @@ export const voiceStore = {
 		const record = readJson(id) as VoiceRecord | null;
 		return record?.version === 1 && record.id === id ? record : null;
 	},
-	/** Any file under this id, readable or not. */
-	exists(id: string): boolean { return ID.test(id) && fs.existsSync(fileFor(id)); },
+	/** False only when the disk says there is no such file. A folder that
+	 * cannot be looked into counts as holding it. */
+	mayExist(id: string): boolean {
+		if (!ID.test(id)) return false;
+		try { fs.statSync(fileFor(id)); return true; }
+		catch (error) { return (error as NodeJS.ErrnoException).code !== "ENOENT"; }
+	},
 	validId: (id: string): boolean => ID.test(id),
 	/** Writes a whole record. Only starting a call creates one; anything that
 	 * changes a saved record goes through `update`. */

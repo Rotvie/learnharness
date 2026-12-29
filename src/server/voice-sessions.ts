@@ -258,7 +258,6 @@ export function updateVoiceSession(id: string, request: Request): Promise<Respon
 const REMOTE_DELETE_MS = 10_000;
 /** Whether the copy on ElevenLabs is known to be gone. */
 async function deleteRemote(record: VoiceRecord): Promise<boolean> {
-	if (record.status === "lost") return true;
 	// The phone reports the call's id. Deleting by it alone could remove another
 	// conversation of the same account.
 	if (!record.conversationId || record.conversationId !== record.issuedId) return false;
@@ -278,7 +277,7 @@ export function deleteVoiceSession(id: string): Promise<Response> {
 		if (!voiceStore.validId(id)) throw new VoiceError("Invalid voice session.", 400);
 		const record = voiceStore.get(id);
 		if (!record) {
-			if (voiceStore.exists(id)) throw new VoiceError("This conversation could not be read, so it was not deleted.", 500);
+			if (voiceStore.mayExist(id)) throw new VoiceError("This conversation could not be read, so it was not deleted.", 500);
 			return Response.json({ ok: true, remote: false }, NO_STORE);
 		}
 		if ((record.status === "active" || record.status === "processing") && Date.now() - Date.parse(record.startedAt) <= CALL_OVER_MS) throw new VoiceError("This conversation is still open or its recap is on the way. Try again when it is ready.", 409);

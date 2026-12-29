@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AppState } from "react-native";
 import { useFocusEffect } from "expo-router";
-import { RpcError } from "../lib/transport";
+import { keptAfter } from "../lib/transport";
 import { useConnection } from "./Connection";
 
 export function usePolling<T extends object>(path: string) {
@@ -11,7 +11,6 @@ export function usePolling<T extends object>(path: string) {
     key: string;
     data: T | null;
     error: string | null;
-    gone?: boolean;
   }>({ key: "", data: null, error: null });
   const generation = useRef(0);
   const pending = useRef(false);
@@ -32,13 +31,14 @@ export function usePolling<T extends object>(path: string) {
         dataRef.current = response;
       }
     } catch (e) {
-      if (version === generation.current)
+      if (version === generation.current) {
+        dataRef.current = keptAfter(e, dataRef.current);
         setState({
           key,
           data: dataRef.current,
           error: e instanceof Error ? e.message : "Could not refresh.",
-          gone: e instanceof RpcError && e.status === 404,
         });
+      }
     } finally {
       if (version === generation.current) pending.current = false;
     }
@@ -65,8 +65,6 @@ export function usePolling<T extends object>(path: string) {
   return {
     data: state.key === key ? state.data : null,
     error: state.key === key ? state.error : null,
-    /** The computer no longer has it: `data` is only what was read before. */
-    gone: state.key === key && !!state.gone,
     refresh,
   };
 }

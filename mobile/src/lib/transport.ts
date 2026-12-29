@@ -35,6 +35,11 @@ export class RpcError extends Error {
   }
 }
 
+/** What a screen may still show after a failed read. A lost connection keeps the
+ * last content; once the computer says it is gone, nothing may bring it back. */
+export const keptAfter = <T>(error: unknown, data: T | null): T | null =>
+  error instanceof RpcError && error.status === 404 ? null : data;
+
 /** Every reconnect gets fresh keys. Mutations are never replayed automatically. */
 export class MobileTransport {
   private socket?: Socket;

@@ -11,7 +11,7 @@ import {
   spokenText,
   whileCalling,
 } from "./voice";
-import { RpcError } from "./transport";
+import { keptAfter, RpcError } from "./transport";
 
 const say = (
   state = emptyCall,
@@ -155,4 +155,12 @@ test("only an older computer's own refusal asks for an update", () => {
   assert.match(deleteFailure(new RpcError(refused, 403)), /^Update/);
   assert.equal(deleteFailure(new RpcError("Revoked", 403)), "Revoked");
   assert.equal(deleteFailure(new RpcError("Still open", 409)), "Still open");
+});
+
+test("deleted content stays off the screen after a later timeout", () => {
+  const timeout = new Error("The computer took too long to respond.");
+  assert.equal(keptAfter(timeout, "recap"), "recap");
+  const gone = keptAfter(new RpcError("Voice session not found.", 404), "recap");
+  assert.equal(gone, null);
+  assert.equal(keptAfter(timeout, gone), null);
 });
