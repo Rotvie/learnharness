@@ -365,7 +365,7 @@ export function followUp(
 
 export const REMOTE_UNCONFIRMED =
   "It is gone from your computer. ElevenLabs could not confirm that it deleted its copy.";
-/** Why a conversation was not deleted. A computer from before this existed
+/** Why a session, written or spoken, was not deleted. A computer from before this existed
  * refuses the request itself, with these words. */
 export function deleteFailure(error: unknown): string {
   if (
@@ -373,6 +373,6 @@ export function deleteFailure(error: unknown): string {
     error.status === 403 &&
     error.message === "Request unavailable on mobile"
   )
-    return "Update LearnHarness on your computer to delete conversations from here.";
+    return "Update LearnHarness on your computer to delete this from here.";
   return error instanceof Error ? error.message : "Try again.";
 }

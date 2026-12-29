@@ -14,6 +14,11 @@ credentials. The installed desktop remains the sole writer and model runner.
 - `POST /api/mobile/chats/:id`, body one action below → ordinary HTTP status
   with `{ok:true}` or the existing desktop error envelope.
 
+- `DELETE /api/mobile/chats/:id` → `{ok:true}`. The desktop's own deletion in
+  `preserve` mode, always: the session, its jobs and its extraction records go,
+  and the graph keeps what it added. Removing the graph traces too stays on the
+  desktop. 409 while a turn or a job runs, 503 while extraction winds down.
+  Repeating it succeeds.
 - `GET /api/mobile/chats/:id/images/:key` → `{mimeType,data}`, one submitted image.
 
 - `POST /api/mobile/activity`, body `{chatId}` → `{ok:true}`. Answered by the
@@ -26,8 +31,8 @@ told apart from a screen left open. No content is recorded. A desktop without
 this route answers 403, which the app ignores.
 
 Creation preserves the desktop's per-session strong-model default. No model
-configuration, credential administration, generic filesystem access, deletion
-or plugin administration is exposed by this API.
+configuration, credential administration, generic filesystem access, graph
+deletion or plugin administration is exposed by this API.
 
 ## Voice
 

@@ -19,7 +19,10 @@ import {
 } from "lucide-react-native";
 import { usePolling } from "../state/usePolling";
 import { useConnection } from "../state/Connection";
-import { useDeletedVoice, useDeleteVoice } from "../state/useDeleteVoice";
+import {
+  useDeletedSessions,
+  useDeleteSession,
+} from "../state/useDeleteSession";
 import {
   continueTarget,
   entryMeta,
@@ -63,8 +66,12 @@ export function SessionList({ sidebar }: { sidebar?: boolean }) {
   };
   const [picked, setPicked] = useState<SessionFilter>("all");
   const [query, setQuery] = useState("");
-  const deleted = useDeletedVoice();
-  const deleteVoice = useDeleteVoice();
+  const deleted = useDeletedSessions();
+  const deleteSession = useDeleteSession();
+  const written = useMemo(
+    () => (chats.data?.chats ?? []).filter(({ id }) => !deleted.has(id)),
+    [chats.data, deleted],
+  );
   const talks = useMemo(
     () => voice.data?.sessions.filter(({ id }) => !deleted.has(id)),
     [voice.data, deleted],
@@ -74,16 +81,13 @@ export function SessionList({ sidebar }: { sidebar?: boolean }) {
   const entries = useMemo(
     () =>
       filterSessions<SessionEntry>(
-        [...(chats.data?.chats ?? []), ...(talks ?? []).map(voiceEntry)],
+        [...written, ...(talks ?? []).map(voiceEntry)],
         filter,
         query,
       ),
-    [chats.data, talks, filter, query],
+    [written, talks, filter, query],
   );
-  const target = useMemo(
-    () => continueTarget(chats.data?.chats ?? []),
-    [chats.data],
-  );
+  const target = useMemo(() => continueTarget(written), [written]);
   // Beside an open page, choosing another one takes its place.
   const open = (href: Href) =>
     sidebar && pathname !== "/" ? router.replace(href) : router.push(href);
@@ -134,7 +138,7 @@ export function SessionList({ sidebar }: { sidebar?: boolean }) {
           />
         }
         ListHeaderComponent={
-          chats.data?.chats.length || talks?.length ? (
+          written.length || talks?.length ? (
             <View style={{ gap: 14, paddingBottom: 8 }}>
               {target && (
                 <Button
@@ -205,13 +209,14 @@ export function SessionList({ sidebar }: { sidebar?: boolean }) {
           const meta = entryMeta(item);
           const current = !!sidebar && pathname === href;
           const title = item.title || "Untitled session";
-          const remove =
-            item.kind === "voice"
-              ? () =>
-                  deleteVoice({ id: item.id, title }, () => {
-                    if (current) router.replace("/");
-                  })
-              : undefined;
+          const kind = item.kind === "voice" ? "voice" : "text";
+          // The example sessions belong to the app.
+          const remove = demo
+            ? undefined
+            : () =>
+                deleteSession({ id: item.id, title, kind }, () => {
+                  if (current) router.replace("/");
+                });
           return (
             <Pressable
               accessibilityRole="button"

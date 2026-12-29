@@ -1,9 +1,12 @@
-import { getMobileSession, submitMobileSession } from "@/src/server";
+import { deleteMobileSession, getMobileSession, submitMobileSession } from "@/src/server";
 import { POST as dismissSession } from "../../../chats/[id]/dismiss/route";
 export const dynamic = "force-dynamic";
 type Context = { params: Promise<{ id: string }> };
 export async function GET(_request: Request, { params }: Context) {
 	return getMobileSession((await params).id);
+}
+export async function DELETE(_request: Request, { params }: Context) {
+	return deleteMobileSession((await params).id);
 }
 export async function POST(request: Request, context: Context) {
 	const { id } = await context.params;
