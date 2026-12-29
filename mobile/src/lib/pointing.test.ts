@@ -140,6 +140,11 @@ test("an unclear name puts out the one before it", () => {
   const found = mentions(mixed, text);
   assert.deepEqual(pointedAt(found, text, 6), [0]);
   assert.deepEqual(pointedAt(found, text, text.length), []);
+  const joined = "P and blue point";
+  assert.deepEqual(
+    pointedAt(mentions(mixed, joined), joined, joined.length),
+    [],
+  );
 });
 test("what was said before the drawing does not join in", () => {
   assert.deepEqual(

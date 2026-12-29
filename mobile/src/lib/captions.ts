@@ -41,6 +41,8 @@ export function hear(
 ): void {
   if (!timing?.chars.length) return;
   let speech = captions.speeches.get(event);
+  // Late audio of a reply that was interrupted is never played.
+  if (speech?.cut) return;
   if (!speech) {
     // A reply never overlaps the one before it.
     const busy = Math.max(

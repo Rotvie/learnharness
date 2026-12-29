@@ -256,6 +256,7 @@ export function mentions(visual: Visual, text: string, since = 0): Mention[] {
     const before = kept[index - 1];
     if (
       before &&
+      mention.figures.length &&
       /^\s*(?:,|,?\s*(?:y|e|and))\s+$/.test(text.slice(before.to, mention.from))
     )
       mention.figures = [...new Set([...before.figures, ...mention.figures])];
