@@ -118,15 +118,18 @@ export interface LiveCall {
   boards: LiveBoard[];
   /** Asked for already, for words the voice has not got to. */
   coming: LiveBoard[];
-  /** The learner spoke over this reply, and the tutor said nothing newer yet:
-   * what it still asks for comes too late. */
+  /** The last reply the learner spoke over: what it still asks for comes too
+   * late, however late that is. */
   cut: number | null;
+  /** The tutor said nothing since then. */
+  hushed: boolean;
 }
 export const emptyCall: LiveCall = {
   turns: [],
   boards: [],
   coming: [],
   cut: null,
+  hushed: false,
 };
 export const timesSpoken = ({ turns }: LiveCall) =>
   turns.filter(({ role }) => role === "learner").length;
@@ -141,9 +144,19 @@ export const seenBoards = ({ boards }: LiveCall): VoiceBoard[] =>
   }));
 /** What each finished call showed, until the computer has it. */
 export const shownIn = new Map<string, VoiceBoard[]>();
-/** Whether a tool belongs to a reply the learner already spoke over. */
-export const tooLate = ({ cut }: LiveCall, event = -1): boolean =>
-  cut !== null && event <= cut;
+/** Whether a tool belongs to a reply the learner already spoke over. An id that
+ * names no reply says nothing: only the silence after the interruption holds it,
+ * or one interruption could keep the board empty for the rest of the call. */
+export function tooLate(
+  { turns, cut, hushed }: LiveCall,
+  event?: number,
+): boolean {
+  if (cut === null || (event !== undefined && event > cut)) return false;
+  return (
+    hushed ||
+    turns.some((turn) => turn.role === "tutor" && turn.event === event)
+  );
+}
 export type LiveEvent =
   | { type: "message"; role: VoiceTurn["role"]; text: string; event: number }
   /** The next few words of a reply, as the tutor writes them. */
@@ -178,7 +191,12 @@ export function liveCall(state: LiveCall, action: LiveEvent): LiveCall {
       : state;
   }
   if (action.type === "interrupted")
-    return { ...state, coming: [], cut: lastReply(state)?.event ?? -1 };
+    return {
+      ...state,
+      coming: [],
+      cut: lastReply(state)?.event ?? -1,
+      hushed: true,
+    };
   if (action.type === "board") {
     if (tooLate(state, action.event)) return state;
     const markdown = action.board.markdown.trim().slice(0, 4000);
@@ -194,7 +212,7 @@ export function liveCall(state: LiveCall, action: LiveEvent): LiveCall {
       state.turns.at(-1)?.role === "tutor" ? state.turns.at(-1) : undefined;
     return {
       ...state,
-      cut: null,
+      hushed: false,
       coming: [
         ...state.coming,
         {
@@ -212,15 +230,15 @@ export function liveCall(state: LiveCall, action: LiveEvent): LiveCall {
       ],
     };
   }
-  // The tutor speaks again: the reply that was cut is behind. The learner's own
-  // words are not enough, since a tool of that reply can still follow them.
+  // The tutor speaks again. The learner's own words are not enough, since a tool
+  // of the reply that was cut can still follow them.
   if (
-    state.cut !== null &&
+    state.hushed &&
     (action.type === "part" ||
       (action.type === "message" && action.role === "tutor")) &&
-    action.event > state.cut
+    action.event > (state.cut ?? -1)
   )
-    return liveCall({ ...state, cut: null }, action);
+    return liveCall({ ...state, hushed: false }, action);
   if (action.type === "part") {
     const known = state.turns.findLast(
       (turn) => turn.role === "tutor" && turn.event === action.event,

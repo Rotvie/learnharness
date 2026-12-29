@@ -265,8 +265,8 @@ test("a board waits for the words it goes with, and an interruption drops it", (
     event: 4,
   });
   // A tool of the old reply can still follow the learner's words.
-  const drawn = (event: number) =>
-    step(asked, {
+  const drawn = (event: number, state = asked) =>
+    step(state, {
       type: "board",
       board: board("tres"),
       now: 1600,
@@ -274,6 +274,11 @@ test("a board waits for the words it goes with, and an interruption drops it", (
     }).coming;
   assert.equal(late(asked).length, 0);
   assert.equal(drawn(3).length, 0);
+  // Not even once the next reply began.
+  const next = step(asked, { type: "part", text: "Mira.", event: 5 });
+  assert.deepEqual([drawn(3, next).length, drawn(5, next).length], [0, 1]);
+  // An id that names no reply must not empty the board for the whole call.
+  assert.deepEqual([drawn(0).length, drawn(0, next).length], [0, 1]);
   // It opens the next reply, so it waits for no words.
   assert.deepEqual(drawn(5)[0].since, {
     event: -1,
