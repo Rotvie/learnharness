@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, it } from "node:test";
@@ -13,6 +13,7 @@ const collection = await import("../app/api/mobile/chats/route.ts");
 const session = await import("../app/api/mobile/chats/[id]/route.ts");
 const { stores } = await import("../src/server/stores.ts");
 const { registerTurn, unregisterTurn, runningTurn } = await import("../src/server/turn-runs.ts");
+const { beginTurn, endTurn } = await import("../src/server/turn-liveness.ts");
 const { submitMobileSession } = await import("../src/server/mobile-sessions.ts");
 const { handleChatInput } = await import("../src/server/chat-handler.ts");
 const { createTeacherAgent } = await import("../src/agent/teacher-agent.ts");
@@ -106,6 +107,30 @@ describe("mobile routes against isolated real stores and turn registry", () => {
 			assert.equal(aborted, true);
 		} finally { unregisterTurn(chat.id); }
 		assert.equal((await session.POST(request({ type: "stop" }), context(chat.id))).status, 409);
+	});
+	it("deletes a session for good, keeps its graph contribution, and can be repeated", async () => {
+		const remove = (id: string) => session.DELETE(new Request("http://localhost/?mode=purge", { method: "DELETE" }), context(id));
+		const chat = await create(), other = await create("practice");
+		stores.graphStore.appendNode({ id: "limits", name: "limits", statement: "limits statement", aliases: [], createdAt: "2026-10-30", provenance: [{ chatId: chat.id, messageId: "m" }] });
+		assert.deepEqual(await (await remove(chat.id)).json(), { ok: true });
+		assert.equal(stores.chatStore.getChat(chat.id), null);
+		assert.ok(stores.chatStore.getChat(other.id));
+		assert.deepEqual(stores.graphStore.readNodes().map(node => node.id), ["limits"], "even when a purge is asked for");
+		assert.equal((await remove(chat.id)).status, 200);
+	});
+	it("refuses to delete a session that is answering or cannot be read", async () => {
+		const chat = await create();
+		const remove = () => session.DELETE(new Request("http://localhost/", { method: "DELETE" }), context(chat.id));
+		beginTurn(chat.id);
+		const busy = await remove();
+		assert.equal(busy.status, 409);
+		assert.match((await busy.json()).error, /try again when it finishes/);
+		assert.ok(stores.chatStore.getChat(chat.id));
+		endTurn(chat.id);
+		const file = join(process.env.LH_DATA_DIR!, "chats", `${chat.id}.json`);
+		writeFileSync(file, "not json");
+		assert.equal((await remove()).status, 500);
+		assert.ok(existsSync(file));
 	});
 	it("rejects malformed creation, unknown sessions and unlisted actions", async () => {
 		assert.equal((await collection.POST(request({ kind: "administrator" }))).status, 400);

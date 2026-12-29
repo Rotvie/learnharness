@@ -13,6 +13,7 @@ import {
 import { useLocalSearchParams } from "expo-router";
 import { Camera, Images, X } from "lucide-react-native";
 import { PasteImages } from "../../modules/paste-images";
+import { rememberImage, shownImage } from "../lib/session-files";
 import { useConnection } from "../state/Connection";
 import type { Photos } from "../state/usePhotos";
 import { colors, ui } from "../theme";
@@ -113,13 +114,6 @@ export function PhotoStrip({
   );
 }
 
-/** Recently shown images, so scrolling a virtualized list does not refetch. */
-const cache = new Map<string, string>();
-function remember(key: string, uri: string) {
-  cache.set(key, uri);
-  if (cache.size > 12) cache.delete(cache.keys().next().value!);
-}
-
 /** Submitted images: the snapshot carries keys, the bytes load once shown. */
 export function SentImages({ images }: { images?: string[] }) {
   if (!images?.length) return null;
@@ -134,7 +128,7 @@ export function SentImages({ images }: { images?: string[] }) {
 function SentImage({ imageKey }: { imageKey: string }) {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { request, status } = useConnection();
-  const [uri, setUri] = useState(() => cache.get(imageKey) ?? null);
+  const [uri, setUri] = useState(() => shownImage(id, imageKey));
   const [failed, setFailed] = useState(false);
   const [open, setOpen] = useState(false);
   useEffect(() => {
@@ -146,7 +140,7 @@ function SentImage({ imageKey }: { imageKey: string }) {
     )
       .then((image) => {
         const next = `data:${image.mimeType};base64,${image.data}`;
-        remember(imageKey, next);
+        rememberImage(id, imageKey, next);
         if (alive) {
           setUri(next);
           setFailed(false);

@@ -411,6 +411,12 @@ function renameChat(id: string, title: string): StoredChatRecord {
 	return publicChat(record);
 }
 
+/** Whether a record may be on disk, even one `getChat` refuses to read. */
+export function mayHaveChat(id: string): boolean {
+	try { fs.statSync(chatFile(id)); return true; }
+	catch (error) { return (error as NodeJS.ErrnoException).code !== "ENOENT"; }
+}
+
 /** Delete the session record file entirely (session-deletion wave 6,
  *  owner 2026-09-22). False when the id is unknown — the route turns that
  *  into a 404. The record's graph traces and jobs are the route's

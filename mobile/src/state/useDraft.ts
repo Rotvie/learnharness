@@ -1,9 +1,10 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { draftClosed, draftKey } from "../lib/session-files";
 import { draftAfterSend } from "../lib/session-state";
 
 export function useDraft(scope: string, persistent = true) {
-  const key = `learnharness.draft.${scope}`;
+  const key = draftKey(scope);
   const [state, setState] = useState({ key: "", text: "", ready: false });
   const current = useRef("");
   const writes = useRef(Promise.resolve());
@@ -32,7 +33,9 @@ export function useDraft(scope: string, persistent = true) {
       writes.current = writes.current
         .catch(() => {})
         .then(() =>
-          next ? AsyncStorage.setItem(key, next) : AsyncStorage.removeItem(key),
+          next && !draftClosed(key)
+            ? AsyncStorage.setItem(key, next)
+            : AsyncStorage.removeItem(key),
         )
         .catch(() => {});
     },

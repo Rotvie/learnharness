@@ -9,7 +9,7 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { router, useLocalSearchParams } from "expo-router";
-import { Mic } from "lucide-react-native";
+import { Mic, Trash2 } from "lucide-react-native";
 import { Header, Button, IconButton, Notice } from "../../components/Controls";
 import { ConnectionBanner } from "../../components/ConnectionBanner";
 import { Composer } from "../../components/Composer";
@@ -19,6 +19,7 @@ import { Prose } from "../../components/Prose";
 import { useConnection } from "../../state/Connection";
 import { usePolling } from "../../state/usePolling";
 import { useActivity } from "../../state/useActivity";
+import { useDeleteSession } from "../../state/useDeleteSession";
 import { useDraft } from "../../state/useDraft";
 import { usePhotos } from "../../state/usePhotos";
 import { useReadingPadding } from "../../state/useSplit";
@@ -72,6 +73,7 @@ export default function SessionScreen() {
   const draft = useDraft(scope, !demo);
   const photos = usePhotos();
   const noteActivity = useActivity(id);
+  const deleteSession = useDeleteSession();
   const [submitting, setSubmitting] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [awaitingResponse, setAwaitingResponse] = useState(false);
@@ -131,15 +133,41 @@ export default function SessionScreen() {
         <Header
           title={data?.title ?? "Session"}
           right={
-            !demo && data?.kind === "teach" ? (
-              <IconButton
-                icon={Mic}
-                label="Talk about this session"
-                testID="session-voice-button"
-                onPress={() =>
-                  router.push({ pathname: "/voice", params: { chatId: id } })
-                }
-              />
+            !demo && data ? (
+              <View style={{ flexDirection: "row" }}>
+                {data.kind === "teach" && (
+                  <IconButton
+                    icon={Mic}
+                    label="Talk about this session"
+                    testID="session-voice-button"
+                    onPress={() =>
+                      router.push({
+                        pathname: "/voice",
+                        params: { chatId: id },
+                      })
+                    }
+                  />
+                )}
+                <IconButton
+                  icon={Trash2}
+                  label="Delete session"
+                  testID="session-delete"
+                  disabled={disabled}
+                  onPress={() =>
+                    deleteSession(
+                      {
+                        id,
+                        title: data.title || "Untitled session",
+                        kind: "text",
+                      },
+                      () =>
+                        router.canGoBack()
+                          ? router.back()
+                          : router.replace("/"),
+                    )
+                  }
+                />
+              </View>
             ) : undefined
           }
         />

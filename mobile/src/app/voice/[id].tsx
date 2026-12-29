@@ -13,7 +13,7 @@ import { Button, Header, IconButton, Notice } from "../../components/Controls";
 import { ConnectionBanner } from "../../components/ConnectionBanner";
 import { VoiceBoardView } from "../../components/VoiceBoardView";
 import { useConnection } from "../../state/Connection";
-import { useDeleteVoice } from "../../state/useDeleteVoice";
+import { useDeleteSession } from "../../state/useDeleteSession";
 import { usePolling } from "../../state/usePolling";
 import { dayLabel } from "../../lib/session-state";
 import { clock, followUp, shownIn, type VoiceSession } from "../../lib/voice";
@@ -28,7 +28,7 @@ export default function VoiceRecapScreen() {
   const { request, status } = useConnection();
   const path = `/api/mobile/voice/${encodeURIComponent(id)}`;
   const { data, error, refresh } = usePolling<VoiceSession>(path);
-  const deleteVoice = useDeleteVoice();
+  const deleteSession = useDeleteSession();
   const reported = useRef(false);
   /** Counts the failed reports: each one tries again. */
   const [failed, setFailed] = useState(0);
@@ -116,7 +116,7 @@ export default function VoiceRecapScreen() {
               testID="voice-delete"
               disabled={status !== "connected"}
               onPress={() =>
-                deleteVoice({ id, title: data.topic }, () =>
+                deleteSession({ id, title: data.topic, kind: "voice" }, () =>
                   router.canGoBack() ? router.back() : router.replace("/"),
                 )
               }

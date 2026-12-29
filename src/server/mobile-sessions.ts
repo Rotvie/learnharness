@@ -1,5 +1,7 @@
 import type { ChatInput, DismissInput } from "../core/input-events.ts";
 import { createChat, getChat, listChats, titleFromPrompt } from "./chats.ts";
+import { deleteChatSession } from "./chat-deletion.ts";
+import { mayHaveChat } from "../store/chats.ts";
 import { stores } from "./stores.ts";
 import { isTurnRunning } from "./turn-liveness.ts";
 import { abortTurn, turnFailure } from "./turn-runs.ts";
@@ -29,6 +31,16 @@ export async function getMobileSession(id: string): Promise<Response> {
 	await reconcilePluginQuestionCompatibility(stores.chatStore, id);
 	const record = getChat(id);
 	return record ? Response.json(projectMobileSession(record, isTurnRunning(id), turnFailure(id)), { headers: { "Cache-Control": "no-store" } }) : Response.json({ error: "Session not found." }, { status: 404 });
+}
+/** What a session added to the graph always stays: removing that is a choice
+ * the desktop's dialog explains. Repeating it succeeds. */
+export async function deleteMobileSession(id: string): Promise<Response> {
+	const outcome = await deleteChatSession(id, "preserve");
+	if (outcome.ok) return Response.json({ ok: true });
+	if (outcome.status !== 404) return Response.json({ error: outcome.error, code: outcome.code }, { status: outcome.status });
+	return mayHaveChat(id)
+		? Response.json({ error: "This session could not be read, so it was not deleted." }, { status: 500 })
+		: Response.json({ ok: true });
 }
 export function getMobileSessionImage(id: string, key: string): Response {
 	const image = findMobileImage(getChat(id)?.messages ?? [], key);
