@@ -104,6 +104,8 @@ export function VoiceRecapScreen({ id }: { id: string }) {
 			const res = await fetch(path, { cache: "no-store" });
 			const body = await res.json() as VoiceRecap & { error?: string };
 			if (read !== latest.current) return;
+			// Deleted here or on the phone: its content must not stay on screen.
+			if (res.status === 404) setRecap(null);
 			if (!res.ok) { setLoadError(body.error ?? "Could not load this conversation."); return; }
 			setRecap(body);
 			setLoadError(null);

@@ -1,7 +1,8 @@
 import { ExampleSessions, EXAMPLE_PREFIX } from "./examples";
+import type { RequestMethod } from "./transport";
 
 type Request = <T>(
-  method: "GET" | "POST",
+  method: RequestMethod,
   path: string,
   body?: unknown,
 ) => Promise<T>;
@@ -18,7 +19,7 @@ export class SessionSource {
   }
   bind(live: Request, revision = this.revision): Request {
     return async <T>(
-      method: "GET" | "POST",
+      method: RequestMethod,
       path: string,
       body?: unknown,
     ): Promise<T> => {

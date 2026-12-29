@@ -27,13 +27,13 @@ const NO_STORE = { headers: { "Cache-Control": "no-store" } };
 class VoiceError extends Error {
 	constructor(message: string, readonly status: number, readonly upstream?: number) { super(message); }
 }
-async function api(method: string, route: string, body?: unknown): Promise<Record<string, unknown>> {
+async function api(method: string, route: string, body?: unknown, patience = 20_000): Promise<Record<string, unknown>> {
 	const key = keyValue("ELEVENLABS_API_KEY");
 	if (!key) throw new VoiceError("Add your ElevenLabs key on the computer: Settings → Providers.", 503);
 	let response: Response;
 	try {
 		response = await fetch(`${API}${route}`, {
-			method, signal: AbortSignal.timeout(20_000),
+			method, signal: AbortSignal.timeout(patience),
 			headers: { "xi-api-key": key, "content-type": "application/json" },
 			...(body === undefined ? {} : { body: JSON.stringify(body) }),
 		});
@@ -65,6 +65,11 @@ async function chooseVoice(language: VoiceLanguage): Promise<string> {
 		throw error;
 	}
 }
+/** Work in progress, shared by every Next route module: the route that deletes
+ * must see what the others are doing. */
+interface VoiceWork { reading: Map<string, Promise<VoiceRecord | null>>; sending: Map<string, Promise<string>>; tried: Map<string, number> }
+const { reading, sending, tried } = (globalThis as typeof globalThis & { __lhVoiceWork?: VoiceWork }).__lhVoiceWork ??= { reading: new Map(), sending: new Map(), tried: new Map() };
+
 const preparing = new Map<VoiceLanguage, Promise<string>>();
 /** Creates each language's agent once, and updates it when this app's definition changes. */
 function ensureAgent(language: VoiceLanguage): Promise<string> {
@@ -94,7 +99,7 @@ function ensureAgent(language: VoiceLanguage): Promise<string> {
 	preparing.set(language, run);
 	return run;
 }
-async function mintToken(language: VoiceLanguage): Promise<string> {
+async function mintToken(language: VoiceLanguage): Promise<{ token: string; issuedId?: string }> {
 	const mint = async () => api("GET", `/v1/convai/conversation/token?agent_id=${encodeURIComponent(await ensureAgent(language))}`);
 	let minted: Record<string, unknown>;
 	try { minted = await mint(); }
@@ -105,7 +110,7 @@ async function mintToken(language: VoiceLanguage): Promise<string> {
 		minted = await mint();
 	}
 	if (typeof minted.token !== "string") throw new VoiceError("ElevenLabs returned no call token.", 502);
-	return minted.token;
+	return { token: minted.token, ...(typeof minted.conversation_id === "string" ? { issuedId: minted.conversation_id } : {}) };
 }
 
 /** The phone's gateway gives up at 30 s. Setting up the tutor is several requests
@@ -120,7 +125,6 @@ function inTime<T>(work: Promise<T>, limit: number): Promise<T> {
 
 /** Longer than any call can last (`max_duration_seconds`), with room to spare. */
 const CALL_OVER_MS = 25 * 60_000;
-const tried = new Map<string, number>();
 /** A phone that closed mid-call never reports the end. Reads one such call at
  * a time, and each at most every five minutes: the list is polled often. */
 function recoverUnfinished(): void {
@@ -179,25 +183,25 @@ export function startVoiceSession(request: Request, planner?: VoicePlanner, limi
 		// Only a phone that says it can wait gets a plan: an older app gives up at 20 s.
 		const waiting = new AbortController();
 		const timer = setTimeout(() => waiting.abort(), PLAN_WAIT_MS);
-		let token: string, plan: string | null;
+		let minted: Awaited<ReturnType<typeof mintToken>>, plan: string | null;
 		try {
 			const planning = body.plan === true && keyValue("ELEVENLABS_API_KEY") ? planVoiceCall({ topic, brief, language, signal: waiting.signal }, planner) : null;
-			[token, plan] = await inTime(Promise.all([mintToken(language), planning]), limit);
+			[minted, plan] = await inTime(Promise.all([mintToken(language), planning]), limit);
 		} finally { clearTimeout(timer); waiting.abort(); }
 		const record: VoiceRecord = {
 			version: 1, id: `voice_${randomUUID().replaceAll("-", "")}`, topic, language, chatId: chat?.id ?? null, ...(last ? { continues: last.id } : {}),
-			startedAt: new Date().toISOString(), conversationId: null, status: "active",
+			startedAt: new Date().toISOString(), conversationId: null, ...(minted.issuedId ? { issuedId: minted.issuedId } : {}), status: "active",
 			seconds: 0, turns: [], boards: [], understood: [], unclear: [], ...(plan ? { plan } : {}),
 		};
 		voiceStore.prune(Date.now() - 86_400_000);
 		voiceStore.save(record);
-		return Response.json({ id: record.id, topic, token, variables: voiceVariables(topic, brief, language, plan, last && (language === (last.language ?? "es") ? last.unclear : [])) }, NO_STORE);
+		return Response.json({ id: record.id, topic, token: minted.token, variables: voiceVariables(topic, brief, language, plan, last && (language === (last.language ?? "es") ? last.unclear : [])) }, NO_STORE);
 	});
 }
 
-const reading = new Map<string, Promise<VoiceRecord>>();
-/** Brings the finished call home. Safe to repeat: a settled record is final. */
-function settle(record: VoiceRecord): Promise<VoiceRecord> {
+/** Brings the finished call home. Safe to repeat: a settled record is final.
+ * Null when the conversation was deleted meanwhile. */
+function settle(record: VoiceRecord): Promise<VoiceRecord | null> {
 	const running = reading.get(record.id);
 	if (running) return running;
 	const run = (async () => {
@@ -207,22 +211,20 @@ function settle(record: VoiceRecord): Promise<VoiceRecord> {
 		catch (error) {
 			// Fresh calls can take a moment to appear; old ones were deleted by retention.
 			const old = Date.now() - Date.parse(record.startedAt) > 86_400_000;
-			if (!(error instanceof VoiceError) || error.upstream !== 404 || !old) return record;
-			const lost = { ...record, status: "lost" as const };
-			voiceStore.save(lost);
-			return lost;
+			if (!(error instanceof VoiceError) || error.upstream !== 404 || !old) return voiceStore.get(record.id);
+			return voiceStore.update(record.id, () => ({ status: "lost" }));
 		}
 		const { settled, ...content } = result;
-		if (!settled) return record;
-		const done: VoiceRecord = { ...record, ...content, status: "done" };
-		voiceStore.save(done);
-		return done;
+		if (!settled) return voiceStore.get(record.id);
+		return voiceStore.update(record.id, () => ({ ...content, status: "done" }));
 	})().finally(() => reading.delete(record.id));
 	reading.set(record.id, run);
 	return run;
 }
-const view = (record: VoiceRecord) => {
-	const { version: _version, conversationId: _conversation, plan: _plan, ...rest } = record;
+const missing = () => new VoiceError("Voice session not found.", 404);
+const view = (record: VoiceRecord | null) => {
+	if (!record) throw missing();
+	const { version: _version, conversationId: _conversation, issuedId: _issued, plan: _plan, ...rest } = record;
 	const chat = record.chatId ? getChat(record.chatId) : null;
 	// `busy` makes the reader poll faster while the recap is being written.
 	const recap: VoiceRecap = { ...rest, chat: chat && { id: chat.id, title: chat.title }, busy: record.status === "processing" };
@@ -231,30 +233,66 @@ const view = (record: VoiceRecord) => {
 export function getVoiceSession(id: string): Promise<Response> {
 	return respond(async () => {
 		const record = voiceStore.get(id);
-		if (!record) throw new VoiceError("Voice session not found.", 404);
+		if (!record) throw missing();
 		return view(await settle(record));
 	});
 }
 /** The phone reports two facts: the call's id once connected, and that it ended. */
 export function updateVoiceSession(id: string, request: Request): Promise<Response> {
 	return respond(async () => {
-		const record = voiceStore.get(id);
-		if (!record) throw new VoiceError("Voice session not found.", 404);
+		if (!voiceStore.get(id)) throw missing();
 		const body = await request.json().catch(() => null) as { conversationId?: unknown; ended?: unknown } | null;
 		const conversationId = body?.conversationId;
 		if (!body || (conversationId !== undefined && (typeof conversationId !== "string" || !/^[A-Za-z0-9_-]{1,128}$/.test(conversationId)))) throw new VoiceError("Expected the call id.", 400);
-		if (conversationId && record.conversationId && conversationId !== record.conversationId) throw new VoiceError("This session already has a call.", 409);
-		const next: VoiceRecord = {
-			...record,
-			conversationId: typeof conversationId === "string" ? conversationId : record.conversationId,
-			status: body.ended === true && record.status === "active" ? "processing" : record.status,
-		};
-		voiceStore.save(next);
-		return view(next);
+		return view(voiceStore.update(id, record => {
+			if (conversationId && record.conversationId && conversationId !== record.conversationId) throw new VoiceError("This session already has a call.", 409);
+			return {
+				conversationId: typeof conversationId === "string" ? conversationId : record.conversationId,
+				status: body.ended === true && record.status === "active" ? "processing" : record.status,
+			};
+		}));
 	});
 }
 
-const sending = new Map<string, Promise<string>>();
+/** The phone waits 20 s for an answer; this leaves room for the rest. */
+const REMOTE_DELETE_MS = 10_000;
+/** Whether the copy on ElevenLabs is known to be gone. */
+async function deleteRemote(record: VoiceRecord): Promise<boolean> {
+	if (record.status === "lost") return true;
+	// The phone reports the call's id. Deleting by it alone could remove another
+	// conversation of the same account.
+	if (!record.conversationId || record.conversationId !== record.issuedId) return false;
+	try {
+		await api("DELETE", `/v1/convai/conversations/${encodeURIComponent(record.conversationId)}`, undefined, REMOTE_DELETE_MS);
+		return true;
+	} catch (error) {
+		if (error instanceof VoiceError) return error.upstream === 404;
+		throw error;
+	}
+}
+/** Deletes a conversation for good: here first, then its copy on ElevenLabs.
+ * Its study session and the conversations that went on from it stay. Repeating
+ * it succeeds. `remote` is false when the second copy could not be confirmed gone. */
+export function deleteVoiceSession(id: string): Promise<Response> {
+	return respond(async () => {
+		if (!voiceStore.validId(id)) throw new VoiceError("Invalid voice session.", 400);
+		const record = voiceStore.get(id);
+		if (!record) {
+			if (voiceStore.exists(id)) throw new VoiceError("This conversation could not be read, so it was not deleted.", 500);
+			return Response.json({ ok: true, remote: false }, NO_STORE);
+		}
+		if ((record.status === "active" || record.status === "processing") && Date.now() - Date.parse(record.startedAt) <= CALL_OVER_MS) throw new VoiceError("This conversation is still open or its recap is on the way. Try again when it is ready.", 409);
+		if (sending.has(id)) throw new VoiceError("This conversation is being sent to its session. Try again in a moment.", 409);
+		try { voiceStore.remove(id); }
+		catch (error) {
+			console.error("[voice] could not delete a conversation:", error);
+			throw new VoiceError("The computer could not delete this conversation. Try again.", 500);
+		}
+		tried.delete(id);
+		return Response.json({ ok: true, remote: await deleteRemote(record) }, NO_STORE);
+	});
+}
+
 /** Sends the recap to its study session, or to a new one it then belongs to.
  * Repeating it only answers with that session: the recap is sent once. */
 export function continueVoiceSession(id: string, runTurn: (id: string, input: ChatInput) => Promise<Response> = handleChatInput): Promise<Response> {
@@ -269,17 +307,16 @@ export function continueVoiceSession(id: string, runTurn: (id: string, input: Ch
 }
 async function send(id: string, runTurn: (id: string, input: ChatInput) => Promise<Response>): Promise<string> {
 	const record = voiceStore.get(id);
-	if (!record) throw new VoiceError("Voice session not found.", 404);
+	if (!record) throw missing();
 	if (record.status !== "done") throw new VoiceError("This conversation has no recap yet.", 409);
 	let chat = record.chatId ? getChat(record.chatId) : null;
 	if (chat && record.sentAt) return chat.id;
 	if (!slotsConfigured(stores.settingsStore.readSettings()?.models)) throw new VoiceError("Set up your models first: Settings → Models.", 503);
-	const next: VoiceRecord = { ...record };
 	if (!chat) {
 		chat = createNativeSession(record.topic);
-		next.chatId = chat.id;
+		const chatId = chat.id;
 		// Saved before sending, so a retry after a failure reuses this session.
-		voiceStore.save(next);
+		voiceStore.update(id, () => ({ chatId }));
 	}
 	let response: Response;
 	try {
@@ -297,6 +334,6 @@ async function send(id: string, runTurn: (id: string, input: ChatInput) => Promi
 		try { reason = (JSON.parse(text) as { error?: unknown }).error; } catch { /* plain text */ }
 		throw new VoiceError(typeof reason === "string" && reason ? reason : "The session could not take the message.", response.status);
 	}
-	voiceStore.save({ ...next, sentAt: new Date().toISOString() });
+	voiceStore.update(id, () => ({ sentAt: new Date().toISOString() }));
 	return chat.id;
 }

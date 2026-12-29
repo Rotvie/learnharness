@@ -11,7 +11,11 @@ import {
 import { AppState, Platform } from "react-native";
 import * as SecureStore from "expo-secure-store";
 import * as Crypto from "expo-crypto";
-import { MobileTransport, type ConnectionStatus } from "../lib/transport";
+import {
+  MobileTransport,
+  type ConnectionStatus,
+  type RequestMethod,
+} from "../lib/transport";
 import type { PairingCode, SavedComputer } from "../lib/pairing";
 import { SessionSource } from "../lib/session-source";
 
@@ -30,7 +34,7 @@ interface ConnectionValue {
   reconnect: () => Promise<void>;
   forget: () => Promise<void>;
   request: <T>(
-    method: "GET" | "POST",
+    method: RequestMethod,
     path: string,
     body?: unknown,
   ) => Promise<T>;
@@ -172,7 +176,7 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
     setError(null);
   }, []);
   const liveRequest = useCallback(
-    <T,>(method: "GET" | "POST", path: string, body?: unknown): Promise<T> => {
+    <T,>(method: RequestMethod, path: string, body?: unknown): Promise<T> => {
       if (!client.current)
         return Promise.reject(
           new Error("Connect to your computer in Settings."),
@@ -195,7 +199,7 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
   const resetDemo = enterDemo;
   // Bind to this render's source revision, so stale callbacks cannot cross modes.
   const request = useCallback(
-    <T,>(method: "GET" | "POST", path: string, body?: unknown): Promise<T> =>
+    <T,>(method: RequestMethod, path: string, body?: unknown): Promise<T> =>
       source.current.bind(liveRequest, sourceState.revision)<T>(
         method,
         path,

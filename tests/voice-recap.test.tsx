@@ -8,6 +8,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { VoiceRow } from "../components/sidebar.tsx";
 import { matchesSessionFilter, sessionFilters, type KindCatalog } from "../components/session-kind-catalog.ts";
 import { voiceEntry, voiceMeta } from "../components/voice-entries.ts";
+import { DeleteSessionBody, VOICE_DELETE_COPY } from "../components/delete-session-dialog.tsx";
 import { VoiceRecapView } from "../components/voice-recap.tsx";
 import { buildSessionTree, type VoiceRecap } from "../src/core/index.ts";
 
@@ -36,6 +37,14 @@ describe("voice in the session list", () => {
 		assert.match(html, /14 min/);
 		assert.match(html, /aria-label="Voice conversation"/);
 		assert.equal(voiceMeta({ status: "processing", seconds: 0 }), "Preparing recap");
+	});
+});
+
+describe("deleting a conversation", () => {
+	it("names it, says what goes and what stays, and offers no graph choice", () => {
+		const html = renderToStaticMarkup(<DeleteSessionBody chat={talk} copy={VOICE_DELETE_COPY} traces={false} busy={false} failure={null} onTraces={() => {}} onClose={() => {}} onRun={() => {}} />);
+		for (const text of ["PCA", "ElevenLabs", "stays", "cannot be undone", "Cancel"]) assert.ok(html.includes(text), text);
+		assert.doesNotMatch(html, /checkbox/);
 	});
 });
 

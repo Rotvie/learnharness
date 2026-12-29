@@ -3,6 +3,7 @@ import { test } from "node:test";
 import {
   boardOf,
   clock,
+  deleteFailure,
   emptyCall,
   followUp,
   readLanguage,
@@ -10,6 +11,7 @@ import {
   spokenText,
   whileCalling,
 } from "./voice";
+import { RpcError } from "./transport";
 
 const say = (
   state = emptyCall,
@@ -146,4 +148,11 @@ test("an interruption after a drawing keeps what was said before it", () => {
     event: 3,
   });
   assert.equal(call.turns[0].text, "Es un ciclo. Fíjate en la...");
+});
+
+test("only an older computer's own refusal asks for an update", () => {
+  const refused = "Request unavailable on mobile";
+  assert.match(deleteFailure(new RpcError(refused, 403)), /^Update/);
+  assert.equal(deleteFailure(new RpcError("Revoked", 403)), "Revoked");
+  assert.equal(deleteFailure(new RpcError("Still open", 409)), "Still open");
 });

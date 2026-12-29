@@ -25,6 +25,7 @@ type Pending = {
   reject: (reason: Error) => void;
   timer: ReturnType<typeof setTimeout>;
 };
+export type RequestMethod = "GET" | "POST" | "DELETE";
 export class RpcError extends Error {
   constructor(
     message: string,
@@ -221,7 +222,7 @@ export class MobileTransport {
     this.socket.send(JSON.stringify(this.channel.seal(payload)));
   }
 
-  request<T>(method: "GET" | "POST", path: string, body?: unknown): Promise<T> {
+  request<T>(method: RequestMethod, path: string, body?: unknown): Promise<T> {
     // Starting a call waits while the computer prepares the lesson.
     const patience =
       method === "POST" && path === "/api/mobile/voice" ? 35000 : 20000;

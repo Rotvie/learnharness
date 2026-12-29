@@ -1,3 +1,4 @@
+import type { RequestMethod } from "./transport";
 import type {
   MobileMessage,
   PendingQuestion,
@@ -182,7 +183,7 @@ export class ExampleSessions {
   ) {
     s.messages.push({ id: `${s.id}-turn-${++this.turn}`, role, parts });
   }
-  request<T>(method: "GET" | "POST", path: string, body?: unknown): T {
+  request<T>(method: RequestMethod, path: string, body?: unknown): T {
     if (path === BASE) {
       if (method !== "GET")
         throw new Error(

@@ -8,10 +8,12 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
-import { Button, Header, Notice } from "../../components/Controls";
+import { Trash2 } from "lucide-react-native";
+import { Button, Header, IconButton, Notice } from "../../components/Controls";
 import { ConnectionBanner } from "../../components/ConnectionBanner";
 import { VoiceBoardView } from "../../components/VoiceBoardView";
 import { useConnection } from "../../state/Connection";
+import { useDeleteVoice } from "../../state/useDeleteVoice";
 import { usePolling } from "../../state/usePolling";
 import { dayLabel } from "../../lib/session-state";
 import { clock, followUp, type VoiceSession } from "../../lib/voice";
@@ -25,7 +27,10 @@ export default function VoiceRecapScreen() {
   }>();
   const { request, status } = useConnection();
   const path = `/api/mobile/voice/${encodeURIComponent(id)}`;
-  const { data, error, refresh } = usePolling<VoiceSession>(path);
+  const { data: read, error, gone, refresh } = usePolling<VoiceSession>(path);
+  // Deleted on the computer: its content must not stay on screen.
+  const data = gone ? null : read;
+  const deleteVoice = useDeleteVoice();
   const reported = useRef(false);
   const [sending, setSending] = useState(false);
   const [sent, setSent] = useState(false);
@@ -86,7 +91,24 @@ export default function VoiceRecapScreen() {
   const done = data?.status === "done";
   return (
     <SafeAreaView style={ui.screen} edges={["top", "bottom", "left", "right"]}>
-      <Header title="Voice" />
+      <Header
+        title="Voice"
+        right={
+          data && (data.status === "done" || data.status === "lost") ? (
+            <IconButton
+              icon={Trash2}
+              label="Delete conversation"
+              testID="voice-delete"
+              disabled={status !== "connected"}
+              onPress={() =>
+                deleteVoice({ id, title: data.topic }, () =>
+                  router.canGoBack() ? router.back() : router.replace("/"),
+                )
+              }
+            />
+          ) : undefined
+        }
+      />
       <ConnectionBanner />
       {error && <Notice error>{error}</Notice>}
       <ScrollView contentContainerStyle={styles.content}>
