@@ -135,7 +135,7 @@ test("the next step keeps what was there and never shrinks the scene", () => {
 test("the tutor is told where things are", () => {
   assert.equal(
     reportPlane({ shapes: [E, P, on(1, "Q", true), L, R] }).text,
-    "Drawn. P = (-1, 2), above the x axis. Q = (1, -1.41), below the x axis. R = (2.91, -4.68), below the x axis.",
+    "Drawn. The axes have different scales: do not point at angles, lengths or circles. P = (-1, 2), above the x axis. Q = (1, -1.41), below the x axis. R = (2.91, -4.68), below the x axis.",
   );
 });
 test("drawings from before still read the same", () => {

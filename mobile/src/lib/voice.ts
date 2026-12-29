@@ -23,6 +23,9 @@ export interface VoiceBoard {
   /** A drawing as the tutor asked for it; `readVisual` makes sense of it. */
   visual?: unknown;
 }
+/** What a tool asks for. A formula joins the drawing already there only if the
+ * tutor says so: beside another example it would mislead. */
+export type VoiceBoardRequest = VoiceBoard & { joins?: boolean };
 export interface VoiceSummary {
   id: string;
   topic: string;
@@ -65,10 +68,14 @@ export const DRAWINGS = ["draw_plane", "draw_bars", "draw_flow"] as const;
 export function boardOf(
   tool: string,
   input: Record<string, unknown>,
-): VoiceBoard {
+): VoiceBoardRequest {
   const text = (value: unknown) => (typeof value === "string" ? value : "");
   if (tool === "show_on_screen")
-    return { title: text(input.title), markdown: text(input.markdown) };
+    return {
+      title: text(input.title),
+      markdown: text(input.markdown),
+      joins: input.with_drawing === true,
+    };
   const { title, latex, ...rest } = input;
   const tex = text(latex)
     .trim()
@@ -100,13 +107,17 @@ export type LiveEvent =
   | { type: "part"; text: string; event: number }
   /** The learner interrupted: only this much of the reply was heard. */
   | { type: "correction"; text: string; original?: string; event: number }
-  | { type: "board"; board: VoiceBoard };
+  | { type: "board"; board: VoiceBoardRequest };
 
 export function liveCall(state: LiveCall, action: LiveEvent): LiveCall {
   if (action.type === "board") {
     const markdown = action.board.markdown.trim().slice(0, 4000);
     // A drawing nobody can read leaves its formula, or nothing.
-    const visual = readVisual(action.board.visual) ? action.board.visual : null;
+    const visual = action.board.joins
+      ? state.boards.at(-1)?.visual
+      : readVisual(action.board.visual)
+        ? action.board.visual
+        : null;
     if (!markdown && !visual) return state;
     const reply = state.turns.findLast(({ role }) => role === "tutor");
     return {

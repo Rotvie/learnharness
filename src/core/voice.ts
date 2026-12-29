@@ -232,32 +232,36 @@ function voiceTools(language: VoiceLanguage) {
 		parameters: { type: "object", required: ["title", ...required], properties: { title: TITLE, ...properties } },
 	});
 	return [
-		drawing("show_on_screen", say("Muestra una fórmula, matriz o comparación corta, sin dibujo.", "Shows a formula, matrix or short comparison, with no drawing."), ["markdown"], {
+		drawing("show_on_screen", say("Muestra una fórmula, matriz o comparación corta debajo del dibujo que ya está, o sola.", "Shows a formula, matrix or short comparison below the drawing already there, or alone."), ["markdown", "with_drawing"], {
 			markdown: text(say("Markdown breve, máximo seis líneas, con una línea en blanco entre renglones. Toda la matemática en LaTeX entre $…$, o $$…$$ para una fórmula destacada.", "Short Markdown, six lines at most, with a blank line between rows. All mathematics in LaTeX between $…$, or $$…$$ for a featured formula.")),
+			with_drawing: flag(say("true: la fórmula habla del dibujo que ya está y va debajo de él. false: es otro ejemplo y el dibujo se quita.", "true: the formula is about the drawing already there and goes below it. false: it is another example and the drawing goes away.")),
 		}),
 		drawing("draw_plane", say(`Dibuja en un plano: nubes de datos, vectores, proyecciones, funciones y áreas. Ejemplos de shapes:
 Datos alargados con su dirección principal: [{"kind":"cloud","spread_long":2,"spread_short":0.5,"angle":30},{"kind":"arrow","x":0,"y":0,"x2":2.6,"y2":1.5,"label":"$v_1$","tone":"second"}]
 Los mismos datos proyectados en esa dirección: [{"kind":"cloud","spread_long":2,"spread_short":0.5,"angle":30,"project_angle":30}]
 Función con su mínimo: [{"kind":"curve","formula":"(x-1)^2","label":"loss"},{"kind":"point","x":1,"y":0,"label":"mínimo","tone":"second"}]
 Recta por dos puntos de una curva, su tercer corte y el reflejo: [{"kind":"curve","formula":"sqrt(x^3-2*x+3)","mirror":true,"name":"E","tone":"muted"},{"kind":"point","on":"E","x":-1,"label":"P"},{"kind":"point","on":"E","x":1,"lower":true,"label":"Q"},{"kind":"line","through":["P","Q"],"name":"L","dashed":true,"tone":"second"},{"kind":"intersection","of":["L","E"],"label":"R","tone":"second"},{"kind":"reflection","of":["R"],"label":"P+Q"}]
+Círculo y adónde lo lleva la matriz de filas (2, 2) y (-1, 1): [{"kind":"image","matrix":[1,0,0,1],"label":"círculo","tone":"muted"},{"kind":"image","matrix":[2,2,-1,1],"label":"elipse"}]
 Usa on, through, tangent_at y of siempre que un punto o una recta dependa de otra figura: la app calcula las coordenadas exactas. La respuesta dice dónde quedó cada punto.`, `Draws on a plane: data clouds, vectors, projections, functions and areas. Examples of shapes:
 Stretched data with its main direction: [{"kind":"cloud","spread_long":2,"spread_short":0.5,"angle":30},{"kind":"arrow","x":0,"y":0,"x2":2.6,"y2":1.5,"label":"$v_1$","tone":"second"}]
 The same data projected onto that direction: [{"kind":"cloud","spread_long":2,"spread_short":0.5,"angle":30,"project_angle":30}]
 Function with its minimum: [{"kind":"curve","formula":"(x-1)^2","label":"loss"},{"kind":"point","x":1,"y":0,"label":"minimum","tone":"second"}]
 Line through two points of a curve, its third crossing and the reflection: [{"kind":"curve","formula":"sqrt(x^3-2*x+3)","mirror":true,"name":"E","tone":"muted"},{"kind":"point","on":"E","x":-1,"label":"P"},{"kind":"point","on":"E","x":1,"lower":true,"label":"Q"},{"kind":"line","through":["P","Q"],"name":"L","dashed":true,"tone":"second"},{"kind":"intersection","of":["L","E"],"label":"R","tone":"second"},{"kind":"reflection","of":["R"],"label":"P+Q"}]
+Circle and where the matrix with rows (2, 2) and (-1, 1) takes it: [{"kind":"image","matrix":[1,0,0,1],"label":"circle","tone":"muted"},{"kind":"image","matrix":[2,2,-1,1],"label":"ellipse"}]
 Use on, through, tangent_at and of whenever a point or a line depends on another shape: the app works out the exact coordinates. The answer says where each point ended up.`), ["shapes"], {
 			shapes: {
 				type: "array", description: say("De una a ocho figuras, con cinco etiquetas como máximo. Una figura solo puede referirse a otras anteriores.", "One to eight shapes, with five labels at most. A shape can only refer to earlier ones."),
 				items: {
 					type: "object", required: ["kind"], description: say("Una figura.", "One shape."),
 					properties: {
-						kind: text(say("cloud: datos dispersos. arrow: vector. segment: línea. point: punto. curve: función de x. area: área bajo una función. line: recta completa, por dos puntos o tangente. intersection: otro corte de una line con una curve. reflection: reflejo de un punto sobre el eje x.", "cloud: scattered data. arrow: vector. segment: line. point: point. curve: function of x. area: area under a function. line: whole line, through two points or tangent. intersection: another crossing of a line and a curve. reflection: a point reflected across the x axis."), ["cloud", "arrow", "segment", "point", "curve", "area", "line", "intersection", "reflection"]),
+						kind: text(say("cloud: datos dispersos. arrow: vector. segment: línea. point: punto. curve: función de x. area: área bajo una función. image: adónde lleva una matriz el círculo de radio uno. line: recta completa, por dos puntos o tangente. intersection: otro corte de una line con una curve. reflection: reflejo de un punto sobre el eje x.", "cloud: scattered data. arrow: vector. segment: line. point: point. curve: function of x. area: area under a function. image: where a matrix takes the unit circle. line: whole line, through two points or tangent. intersection: another crossing of a line and a curve. reflection: a point reflected across the x axis."), ["cloud", "arrow", "segment", "point", "curve", "area", "image", "line", "intersection", "reflection"]),
 						label: text(say("Nombre corto, en palabras o en LaTeX entre $…$. No repitas etiquetas.", "Short name, in words or in LaTeX between $…$. Do not repeat labels.")),
 						tone: text(say("main: dorado, lo principal. second: azul, lo que se compara. muted: gris, contexto.", "main: gold, the main thing. second: blue, what it is compared with. muted: gray, context."), ["main", "second", "muted"]),
 						dashed: flag(say("Línea punteada.", "Dashed line.")),
 						name: text(say("Nombre para referirse a esta figura sin mostrarlo. Un label también sirve de nombre.", "Name to refer to this shape without showing it. A label works as a name too.")),
 						mirror: flag(say("curve: dibuja también su reflejo bajo el eje x, como en y² = x³ + ax + b.", "curve: also draws its reflection below the x axis, as in y² = x³ + ax + b.")),
 						on: text(say("point: nombre de la curve en que está; da solo x. line tangente: nombre de su curve.", "point: name of the curve it is on; give only x. Tangent line: name of its curve.")),
+						matrix: { type: "array", description: say("image: la matriz [a, b, c, d], con filas (a, b) y (c, d). [1, 0, 0, 1] es el círculo mismo.", "image: the matrix [a, b, c, d], with rows (a, b) and (c, d). [1, 0, 0, 1] is the circle itself."), items: amount(say("Un número de la matriz.", "One number of the matrix.")) },
 						lower: flag(say("point con on: en la rama de abajo.", "point with on: on the lower branch.")),
 						through: { type: "array", description: say("line: los nombres de sus dos puntos.", "line: the names of its two points."), items: text(say("Nombre de un punto.", "Name of a point.")) },
 						tangent_at: text(say("line: nombre del punto donde es tangente, en lugar de through.", "line: name of the point where it is tangent, instead of through.")),
@@ -516,7 +520,11 @@ export function readConversation(value: unknown): Pick<VoiceRecord, "seconds" | 
 			try {
 				const { title: name, latex, ...rest } = object(JSON.parse(tool.params_as_json));
 				const title = typeof name === "string" ? name : "";
-				if (tool.tool_name === "show_on_screen" && typeof rest.markdown === "string") boards.push({ title, markdown: rest.markdown });
+				if (tool.tool_name === "show_on_screen" && typeof rest.markdown === "string") {
+					// As on the phone: the tutor says whether a formula joins the drawing already there.
+					const before = rest.with_drawing === true ? boards.at(-1)?.visual : undefined;
+					if (rest.markdown.trim()) boards.push({ title, markdown: rest.markdown, ...(before ? { visual: before } : {}) });
+				}
 				else if (tool.tool_name.startsWith("draw_")) {
 					const tex = typeof latex === "string" ? latex.trim().replace(/^\$+|\$+$/g, "").trim() : "";
 					boards.push({ title, markdown: tex ? `$$\n${tex}\n$$` : "", visual: { tool: tool.tool_name, ...rest } });

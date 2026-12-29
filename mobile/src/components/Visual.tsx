@@ -406,6 +406,10 @@ function PlaneView({
         };
       if (shape.kind === "point")
         return { shape, path: "", points: [place(shape.at)] };
+      if (shape.kind === "image") {
+        const points = shape.points.map(place);
+        return { shape, path: trace(points, height), points };
+      }
       const ends = [place(shape.from), place(shape.to)];
       if (shape.kind !== "line") return { shape, path: "", points: ends };
       const long =
@@ -421,9 +425,12 @@ function PlaneView({
       };
     });
     const several =
-      plane.shapes.filter(({ kind }) => kind === "curve").length > 1;
+      plane.shapes.filter(({ kind }) => kind === "curve" || kind === "image")
+        .length > 1;
     const swatches = plane.shapes.map((shape) =>
-      several && shape.kind === "curve" ? INK[shape.tone] : undefined,
+      several && (shape.kind === "curve" || shape.kind === "image")
+        ? INK[shape.tone]
+        : undefined,
     );
     const labels = placeLabels(
       drawn.map(({ shape, points }, index) => {
@@ -480,9 +487,12 @@ function PlaneView({
   const entering = (index: number) => (plane.kept[index] ? 1 : drawing);
   /** Figures that fade in keep fading while they are lit or step back. */
   const shown = (index: number) => entering(index) * lights[index].ink;
-  const marks = plane.equal
-    ? { x: [], y: [] }
-    : { x: ticks(scene.x), y: ticks(scene.y, 3) };
+  // Vectors alone need no numbers; a circle or a function does.
+  const marks =
+    !plane.shapes.some(({ kind }) => kind === "curve" || kind === "image") &&
+    plane.equal
+      ? { x: [], y: [] }
+      : { x: ticks(scene.x), y: ticks(scene.y, 3) };
   return (
     <View
       accessible
@@ -531,7 +541,7 @@ function PlaneView({
                     opacity={(0.22 + 0.2 * lights[index].lit) * shown(index)}
                   />
                 );
-              if (shape.kind === "curve")
+              if (shape.kind === "curve" || shape.kind === "image")
                 return (
                   <G
                     key={index}
@@ -798,6 +808,10 @@ function labelSpots(
       { x: middle, y: low + 6 },
     ];
   }
+  if (shape.kind === "image")
+    return [1, 3, 5, 7, 0, 2, 4, 6].flatMap((part) =>
+      around(points[Math.floor(((points.length - 1) * part) / 8)], 8),
+    );
   const seen = points
     .map((point, index) => ({ ...point, index }))
     .filter(({ y }) => y >= 0 && y <= height);

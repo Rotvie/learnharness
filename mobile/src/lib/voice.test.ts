@@ -138,6 +138,26 @@ test("a drawing keeps its formula, and a broken one leaves only that", () => {
   });
   assert.equal(call.boards.length, 2);
 });
+test("a formula joins the drawing only when the tutor says it belongs there", () => {
+  const show = (state: typeof emptyCall, tool: string, input: object) =>
+    liveCall(state, { type: "board", board: boardOf(tool, { ...input }) });
+  const drawn = show(emptyCall, "draw_flow", {
+    title: "Ciclo",
+    steps: ["a", "b"],
+  });
+  const joined = show(drawn, "show_on_screen", {
+    title: "F",
+    markdown: "$x$",
+    with_drawing: true,
+  });
+  assert.equal(joined.boards[1].visual, joined.boards[0].visual);
+  assert.equal(joined.boards[1].markdown, "$x$");
+  const alone = show(joined, "show_on_screen", {
+    title: "G",
+    markdown: "$y$",
+  });
+  assert.equal(alone.boards[2].visual, undefined);
+});
 test("a board knows how far the reply had come when it appeared", () => {
   const board = boardOf("draw_flow", { title: "Ciclo", steps: ["a", "b"] });
   const first = liveCall(emptyCall, { type: "board", board });

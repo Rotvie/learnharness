@@ -452,11 +452,8 @@ function LiveCall() {
                   index={shown}
                   animate={board === null}
                   focus={focus}
-                  maxHeight={Math.max(
-                    180,
-                    // Without the padding, the title and the formula below.
-                    stage - 86 - (current.markdown && current.visual ? 84 : 0),
-                  )}
+                  // Without the padding.
+                  room={stage - 56}
                 />
               ) : last ? (
                 // Nothing on the board yet: the words take its place.

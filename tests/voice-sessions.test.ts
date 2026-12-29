@@ -306,11 +306,14 @@ describe("reading a call", () => {
 		const { boards } = readConversation({ transcript: [{ role: "agent", message: "Mira", tool_calls: [
 			call("draw_bars", { title: "Policy", items: [{ label: "a", value: 1 }], latex: "$\\pi$" }),
 			call("draw_flow", { title: "Ciclo", steps: ["a", "b"] }),
+			call("show_on_screen", { title: "Fórmula", markdown: "$x$", with_drawing: true }), call("show_on_screen", { title: "Sola", markdown: "$y$" }),
 			call("end_call", { reason: "fin" }), { tool_name: "draw_plane", params_as_json: "{" },
 		] }] });
 		assert.deepEqual(boards, [
 			{ title: "Policy", markdown: "$$\n\\pi\n$$", visual: { tool: "draw_bars", items: [{ label: "a", value: 1 }] } },
 			{ title: "Ciclo", markdown: "", visual: { tool: "draw_flow", steps: ["a", "b"] } },
+			{ title: "Fórmula", markdown: "$x$", visual: { tool: "draw_flow", steps: ["a", "b"] } },
+			{ title: "Sola", markdown: "$y$" },
 		]);
 	});
 	it("leaves out a construction the phone refused", () => {
