@@ -1,5 +1,6 @@
 /** The live call as the phone sees it. The saved record, read back from
  * ElevenLabs by the computer, replaces it once the call ends. */
+import { letterCount, voiceReached, type Captions } from "./captions";
 import { RpcError } from "./transport";
 import { readVisual } from "./visual";
 
@@ -53,6 +54,12 @@ export interface VoiceStart {
   topic: string;
   token: string;
   variables: Record<string, string>;
+  /** The boards prepared for this call; `readScenes` makes sense of them. */
+  scenes?: unknown;
+}
+/** The lesson is still being prepared: the same request again gets it. */
+export interface VoicePreparing {
+  preparing: true;
 }
 
 /** Expression marks such as [warm] steer the voice and are not words. Two pieces
@@ -95,26 +102,51 @@ type LiveTurn = VoiceTurn & {
 };
 /** A board of the call going on, and how far the reply had come when it
  * appeared: the words before it were about something else. */
-export type LiveBoard = VoiceBoard & { since: { event: number; at: number } };
+export type LiveBoard = VoiceBoard & {
+  since: { event: number; at: number; letters: number; asked: number };
+};
 export interface LiveCall {
   turns: LiveTurn[];
+  /** On screen now or before. */
   boards: LiveBoard[];
+  /** Asked for already, for words the voice has not got to. */
+  coming: LiveBoard[];
 }
-export const emptyCall: LiveCall = { turns: [], boards: [] };
+export const emptyCall: LiveCall = { turns: [], boards: [], coming: [] };
 export type LiveEvent =
   | { type: "message"; role: VoiceTurn["role"]; text: string; event: number }
   /** The next few words of a reply, as the tutor writes them. */
   | { type: "part"; text: string; event: number }
   /** The learner interrupted: only this much of the reply was heard. */
   | { type: "correction"; text: string; original?: string; event: number }
-  | { type: "board"; board: VoiceBoardRequest };
+  | { type: "board"; board: VoiceBoardRequest; now?: number }
+  /** Time went on: some boards may be due. */
+  | { type: "tick"; captions: Captions; now: number }
+  /** The learner spoke over the tutor: what was coming will not be explained. */
+  | { type: "interrupted" };
 
 export function liveCall(state: LiveCall, action: LiveEvent): LiveCall {
+  if (action.type === "tick") {
+    // In order: one that is not due holds the ones after it.
+    const held = state.coming.findIndex(
+      ({ since }) => !voiceReached(action.captions, since, action.now),
+    );
+    const due = held < 0 ? state.coming.length : held;
+    return due
+      ? {
+          ...state,
+          boards: [...state.boards, ...state.coming.slice(0, due)],
+          coming: state.coming.slice(due),
+        }
+      : state;
+  }
+  if (action.type === "interrupted")
+    return state.coming.length ? { ...state, coming: [] } : state;
   if (action.type === "board") {
     const markdown = action.board.markdown.trim().slice(0, 4000);
     // A drawing nobody can read leaves its formula, or nothing.
     const visual = action.board.joins
-      ? state.boards.at(-1)?.visual
+      ? (state.coming.at(-1) ?? state.boards.at(-1))?.visual
       : readVisual(action.board.visual)
         ? action.board.visual
         : null;
@@ -122,13 +154,18 @@ export function liveCall(state: LiveCall, action: LiveEvent): LiveCall {
     const reply = state.turns.findLast(({ role }) => role === "tutor");
     return {
       ...state,
-      boards: [
-        ...state.boards,
+      coming: [
+        ...state.coming,
         {
           title: action.board.title.trim().slice(0, 120),
           markdown,
           ...(visual ? { visual } : {}),
-          since: { event: reply?.event ?? -1, at: reply?.text.length ?? 0 },
+          since: {
+            event: reply?.event ?? -1,
+            at: reply?.text.length ?? 0,
+            letters: letterCount(reply?.text ?? ""),
+            asked: action.now ?? 0,
+          },
         },
       ],
     };

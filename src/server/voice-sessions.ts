@@ -13,7 +13,8 @@ import { MobileInputError, prepareMobileAction } from "./mobile-session-input.ts
 import { createNativeSession } from "./mobile-sessions.ts";
 import { stores } from "./stores.ts";
 import { keyValue } from "./keys.ts";
-import { PLAN_WAIT_MS, planVoiceCall, type VoicePlanner } from "./voice-plan.ts";
+import { dropVoiceLesson, knownVoiceLesson, PLAN_WAIT_MS, planVoiceCall, preparedVoiceLesson, type VoicePlanner } from "./voice-plan.ts";
+import type { VoiceLesson } from "../core/voice-lesson.ts";
 
 const API = "https://api.elevenlabs.io";
 /** "David": Latin American Spanish, made for step-by-step teaching. */
@@ -113,6 +114,17 @@ async function mintToken(language: VoiceLanguage): Promise<{ token: string; issu
 	return { token: minted.token, ...(typeof minted.conversation_id === "string" ? { issuedId: minted.conversation_id } : {}) };
 }
 
+/** Asked before a wait, so nobody waits for a lesson that cannot be given. An
+ * account that cannot be read says nothing: the call itself will tell. */
+async function checkMinutes(): Promise<void> {
+	let plan: Record<string, unknown>;
+	try { plan = await api("GET", "/v1/user/subscription", undefined, 5_000); } catch { return; }
+	const { character_count: used, character_limit: limit, next_character_count_reset_unix: reset } = plan;
+	if (typeof used !== "number" || typeof limit !== "number" || used < limit || plan.can_extend_character_limit === true) return;
+	const back = typeof reset === "number" ? ` They come back on ${new Date(reset * 1000).toLocaleDateString("en-US", { month: "long", day: "numeric" })}.` : "";
+	throw new VoiceError(`Your ElevenLabs minutes have run out.${back}`, 402);
+}
+
 /** The phone's gateway gives up at 30 s. Setting up the tutor is several requests
  * to ElevenLabs; a slow one goes on by itself, and the next try finds it done. */
 const START_LIMIT_MS = 28_000;
@@ -162,10 +174,12 @@ function earlierTalks(id: string): VoiceRecord[] {
 }
 export function startVoiceSession(request: Request, planner?: VoicePlanner, limit = START_LIMIT_MS): Promise<Response> {
 	return respond(async () => {
-		const body = await request.json().catch(() => null) as { topic?: unknown; chatId?: unknown; fromId?: unknown; language?: unknown; plan?: unknown } | null;
+		const asked = Date.now();
+		const body = await request.json().catch(() => null) as { topic?: unknown; chatId?: unknown; fromId?: unknown; language?: unknown; plan?: unknown; lesson?: unknown; skip?: unknown } | null;
 		const typed = typeof body?.topic === "string" ? body.topic.trim() : "";
 		if (!body || typed.length > VOICE_TOPIC_LIMIT || (body.chatId !== undefined && typeof body.chatId !== "string")) throw new VoiceError(`Expected a topic of up to ${VOICE_TOPIC_LIMIT} characters or a session.`, 400);
 		if (body.fromId !== undefined && (typeof body.fromId !== "string" || typed || body.chatId !== undefined)) throw new VoiceError("A conversation to go on from brings its own topic and session.", 400);
+		if (body.lesson !== undefined && (typeof body.lesson !== "string" || !/^[A-Za-z0-9-]{8,64}$/.test(body.lesson))) throw new VoiceError("Expected a name for the lesson.", 400);
 		const earlier = typeof body.fromId === "string" ? earlierTalks(body.fromId) : null;
 		const last = earlier?.[0];
 		// A phone app from before the choice sends no language, and expects Spanish.
@@ -180,22 +194,37 @@ export function startVoiceSession(request: Request, planner?: VoicePlanner, limi
 			chat ? voiceBrief(chat.messages, language) : earlier ? "" : language === "en" ? "Free topic: there are no notes." : "Tema libre: no hay notas.",
 			earlier ? voiceEarlier(earlier, language) : "",
 		].filter(Boolean).join("\n\n");
-		// Only a phone that says it can wait gets a plan: an older app gives up at 20 s.
+		// A phone that names its lesson asks again until it is ready. It can also
+		// choose to start without it.
+		let lesson: VoiceLesson = { plan: null, scenes: [] };
+		if (typeof body.lesson === "string") {
+			if (!keyValue("ELEVENLABS_API_KEY")) throw new VoiceError("Add your ElevenLabs key on the computer: Settings → Providers.", 503);
+			if (body.skip === true) dropVoiceLesson(body.lesson);
+			else {
+				if (!knownVoiceLesson(body.lesson)) await checkMinutes();
+				const ready = await preparedVoiceLesson(body.lesson, { topic, brief, language }, planner);
+				if (!ready) return Response.json({ preparing: true }, NO_STORE);
+				lesson = ready;
+			}
+		}
+		// An app from before that says whether it can wait for a plan: the first ones give up at 20 s.
 		const waiting = new AbortController();
 		const timer = setTimeout(() => waiting.abort(), PLAN_WAIT_MS);
-		let minted: Awaited<ReturnType<typeof mintToken>>, plan: string | null;
+		let minted: Awaited<ReturnType<typeof mintToken>>;
 		try {
-			const planning = body.plan === true && keyValue("ELEVENLABS_API_KEY") ? planVoiceCall({ topic, brief, language, signal: waiting.signal }, planner) : null;
-			[minted, plan] = await inTime(Promise.all([mintToken(language), planning]), limit);
+			const planning = body.lesson === undefined && body.plan === true && keyValue("ELEVENLABS_API_KEY") ? planVoiceCall({ topic, brief, language, signal: waiting.signal }, planner) : null;
+			const [token, planned] = await inTime(Promise.all([mintToken(language), planning]), limit - (Date.now() - asked));
+			minted = token;
+			if (planned) lesson = planned;
 		} finally { clearTimeout(timer); waiting.abort(); }
 		const record: VoiceRecord = {
 			version: 1, id: `voice_${randomUUID().replaceAll("-", "")}`, topic, language, chatId: chat?.id ?? null, ...(last ? { continues: last.id } : {}),
 			startedAt: new Date().toISOString(), conversationId: null, ...(minted.issuedId ? { issuedId: minted.issuedId } : {}), status: "active",
-			seconds: 0, turns: [], boards: [], understood: [], unclear: [], ...(plan ? { plan } : {}),
+			seconds: 0, turns: [], boards: [], understood: [], unclear: [], ...(lesson.plan ? { plan: lesson.plan } : {}), ...(lesson.scenes.length ? { scenes: lesson.scenes } : {}),
 		};
 		voiceStore.prune(Date.now() - 86_400_000);
 		voiceStore.save(record);
-		return Response.json({ id: record.id, topic, token: minted.token, variables: voiceVariables(topic, brief, language, plan, last && (language === (last.language ?? "es") ? last.unclear : [])) }, NO_STORE);
+		return Response.json({ id: record.id, topic, token: minted.token, variables: voiceVariables(topic, brief, language, lesson.plan, last && (language === (last.language ?? "es") ? last.unclear : [])), ...(lesson.scenes.length ? { scenes: lesson.scenes } : {}) }, NO_STORE);
 	});
 }
 
@@ -207,7 +236,7 @@ function settle(record: VoiceRecord): Promise<VoiceRecord | null> {
 	const run = (async () => {
 		if (!record.conversationId || record.status === "done" || record.status === "lost") return record;
 		let result: ReturnType<typeof readConversation>;
-		try { result = readConversation(await api("GET", `/v1/convai/conversations/${encodeURIComponent(record.conversationId)}`)); }
+		try { result = readConversation(await api("GET", `/v1/convai/conversations/${encodeURIComponent(record.conversationId)}`), record.scenes); }
 		catch (error) {
 			// Fresh calls can take a moment to appear; old ones were deleted by retention.
 			const old = Date.now() - Date.parse(record.startedAt) > 86_400_000;
@@ -224,7 +253,7 @@ function settle(record: VoiceRecord): Promise<VoiceRecord | null> {
 const missing = () => new VoiceError("Voice session not found.", 404);
 const view = (record: VoiceRecord | null) => {
 	if (!record) throw missing();
-	const { version: _version, conversationId: _conversation, issuedId: _issued, plan: _plan, ...rest } = record;
+	const { version: _version, conversationId: _conversation, issuedId: _issued, plan: _plan, scenes: _scenes, ...rest } = record;
 	const chat = record.chatId ? getChat(record.chatId) : null;
 	// `busy` makes the reader poll faster while the recap is being written.
 	const recap: VoiceRecap = { ...rest, chat: chat && { id: chat.id, title: chat.title }, busy: record.status === "processing" };
