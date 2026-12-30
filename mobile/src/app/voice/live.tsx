@@ -495,7 +495,7 @@ function LiveCall() {
             event={reply.event}
             captions={captions}
             speaking={isSpeaking}
-            premise={wide || !answer}
+            premise={wide || (!answer && height >= 700)}
             style={answer ? { ...small, color: colors.muted } : size}
           />
         )}
@@ -639,17 +639,25 @@ function LiveCall() {
               </View>
             )}
           </View>
-          {current && last && (
-            <View
-              style={[
-                styles.caption,
-                wide && { minHeight: 180 },
-                beside && styles.beside,
-              ]}
-            >
-              {words(false)}
-            </View>
-          )}
+          {current &&
+            last &&
+            (beside ? (
+              <View style={[styles.caption, styles.beside]}>
+                {words(false)}
+              </View>
+            ) : (
+              // A long question scrolls: it must not push the board away.
+              <ScrollView
+                style={{ flexGrow: 0, flexShrink: 0, maxHeight: height * 0.35 }}
+                contentContainerStyle={[
+                  styles.caption,
+                  wide && { minHeight: 180 },
+                ]}
+                alwaysBounceVertical={false}
+              >
+                {words(false)}
+              </ScrollView>
+            ))}
         </View>
       )}
 

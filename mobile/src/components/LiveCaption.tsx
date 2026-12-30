@@ -6,6 +6,7 @@ import {
   PACE,
   phraseAt,
   spokenUntil,
+  wasCut,
   type Captions,
 } from "../lib/captions";
 import { colors, ui } from "../theme";
@@ -52,12 +53,14 @@ export function LiveCaption({
     const timer = setTimeout(() => setQuiet(!speaking), speaking ? 0 : 2500);
     return () => clearTimeout(timer);
   }, [speaking, text]);
+  const cut = wasCut(captions, event);
   const { said, coming, premise } = phraseAt(
     text,
-    quiet ? text.length : spoken,
+    // What the learner spoke over was never heard, however long it is quiet.
+    quiet && !cut ? text.length : spoken,
   );
   return (
-    <View accessible accessibilityLabel={text} style={{ gap: 6 }}>
+    <View accessible accessibilityLabel={cut ? said : text} style={{ gap: 6 }}>
       {room && !!premise && (
         // Its end is what the question leans on.
         <Text numberOfLines={2} ellipsizeMode="head" style={ui.subtitle}>

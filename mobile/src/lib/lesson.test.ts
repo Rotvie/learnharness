@@ -152,6 +152,13 @@ test("two scenes in a row wait for the first one to be explained", () => {
   assert.ok(show("s2").board);
   // Going back repeats the board, not the same words.
   assert.doesNotMatch(show("s1").text, /Explain it/);
+  // Nor asks for its explanation again.
+  write(
+    " They balance when both match, and then nothing is left to push anywhere on the board.",
+    2,
+  );
+  show("s1");
+  assert.ok(openScene(scenes, call, { id: "s3" }, undefined, held).board);
   // The learner spoke: what was on the board is theirs to ask about.
   step({ type: "message", role: "learner", text: "Entiendo", event: 3 });
   assert.ok(show("s3").board);
@@ -171,4 +178,32 @@ test("a tutor that only insists gets its scene in the end", () => {
     () => !!openScene(scenes, call, { id: "s2" }, undefined, held).board,
   );
   assert.deepEqual(tries, [false, false, false, true]);
+});
+
+test("a reply cut short does not leave the next scene waiting for more", () => {
+  const scenes = readScenes(
+    ["s1", "s2"].map((id) => ({
+      id,
+      tool: "show_on_screen",
+      args: { title: id, markdown: "$x$" },
+    })),
+  );
+  const part = (text: string, event: number): LiveEvent => ({
+    type: "part",
+    text,
+    event,
+  });
+  let call = liveCall(emptyCall, part("palabra ".repeat(20), 1));
+  call = liveCall(call, {
+    type: "board",
+    board: openScene(scenes, call, { id: "s1" }).board!,
+    now: 0,
+  });
+  call = liveCall(call, { type: "tick", captions: newCaptions(), now: 5000 });
+  call = liveCall(call, { type: "interrupted" });
+  call = liveCall(call, { type: "correction", text: "Pa", event: 1 });
+  call = liveCall(call, part("palabra ".repeat(4), 2));
+  assert.ok(!openScene(scenes, call, { id: "s2" }).board);
+  call = liveCall(call, part("palabra ".repeat(6), 2));
+  assert.ok(openScene(scenes, call, { id: "s2" }).board);
 });

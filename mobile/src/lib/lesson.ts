@@ -142,8 +142,10 @@ const HOLDS = 3;
 /** The scene still waiting for its explanation. Asked for back to back, two
  * scenes come on screen together and the learner only ever sees the second. */
 function unexplained(call: LiveCall): string | null {
+  // Going back to a scene asks for nothing: only its first time counts.
   const last = [...call.boards, ...call.coming].findLast(
-    (board) => board.scene,
+    ({ scene }, index, all) =>
+      scene && all.findIndex((other) => other.scene === scene) === index,
   );
   if (!last || timesSpoken(call) > (last.since.answers ?? 0)) return null;
   return lettersWritten(call) - (last.since.said ?? 0) < EXPLAINED

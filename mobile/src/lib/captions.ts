@@ -139,6 +139,15 @@ export function heardUntil(text: string, letters: number): number {
 export const letterCount = (text: string) =>
   [...text].filter((char) => LETTER.test(char)).length;
 
+/** "p. ej." and "vs." end no sentence. */
+const SHORTENED =
+  /(?:^|[\s(])(?:p|ej|e\.g|i\.e|vs|etc|aprox|fig|eq|ec|dr|dra|sr|sra|mr|mrs|ms|prof)\.$/i;
+/** Where each sentence ends, its closing marks included. */
+const sentenceEnds = (source: string): number[] =>
+  [...source.matchAll(/[.!?…]+["»”)]*(?=\s)|\n+/g)]
+    .map((match) => match.index! + match[0].length)
+    .filter((end) => !SHORTENED.test(source.slice(Math.max(0, end - 8), end)));
+
 const LONG = 150;
 /** Splits a reply into what fits on screen at once: whole sentences, and long
  * ones at a comma. Each part knows where it starts in the text. */
@@ -153,8 +162,7 @@ export function phrases(source: string): { from: number; text: string }[] {
     else parts.push({ from, text });
   };
   let from = 0;
-  for (const match of source.matchAll(/[.!?…]+["»”)]*(?=\s)|\n+/g)) {
-    const to = match.index! + match[0].length;
+  for (const to of sentenceEnds(source)) {
     split(from, to);
     from = to;
   }
@@ -188,17 +196,20 @@ export function closing(
 ): { from: number; question: string; premise: string } | null {
   const end = text.trimEnd();
   if (!/\?["»”)]*$/.test(end)) return null;
+  // In Spanish the opening mark says where the question is still going on.
+  const opened = end.lastIndexOf("¿");
   const starts = [
     0,
-    ...[...end.matchAll(/[.!?…]+["»”)]*\s+|\n+/g)].map(
-      (match) => match.index! + match[0].length,
+    ...sentenceEnds(end).map(
+      (to) => to + (end.slice(to).length - end.slice(to).trimStart().length),
     ),
-  ].filter((start) => start < end.length);
+  ].filter((start) => start < end.length && (opened < 0 || start <= opened));
   const from = starts.at(-1)!;
   const question = end.slice(from);
   if (question.length > QUESTION) return null;
-  const premise = end.slice(starts.at(-2) ?? from, from).trim();
-  return { from, question, premise };
+  const before = end.slice(starts.at(-2) ?? from, from).trim();
+  // "Exacto." is not what the question rests on.
+  return { from, question, premise: before.length < 24 ? "" : before };
 }
 
 /** What to show of a reply when `spoken` characters of it were said. */

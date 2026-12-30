@@ -87,6 +87,20 @@ test("a closing question is shown whole, with what it rests on", () => {
   });
   // Until the voice gets to it, the words before it are shown as always.
   assert.equal(phraseAt(long, from - 5).premise, undefined);
+  assert.equal(
+    closing("Exacto. ¿Qué pasa si usas p. ej. PCA en vez de SVD?")!.question,
+    "¿Qué pasa si usas p. ej. PCA en vez de SVD?",
+  );
+  assert.equal(
+    closing(
+      "Take one method vs. another, e.g. PCA. What changes with SVD vs. PCA?",
+    )!.question,
+    "What changes with SVD vs. PCA?",
+  );
+  assert.equal(
+    closing("Es así. Si T crece mucho, ¿qué queda del orden?")!.question,
+    "Si T crece mucho, ¿qué queda del orden?",
+  );
   assert.equal(closing("¿Por qué? Piensa en la cama."), null);
   assert.equal(closing("La mitad de lo que..."), null, "interrupted");
   assert.deepEqual(closing("¿Por qué?"), {

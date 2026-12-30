@@ -295,15 +295,23 @@ export function liveCall(state: LiveCall, action: LiveEvent): LiveCall {
       turns.findLast(
         ({ role, event }) => role === "tutor" && event === action.event,
       )?.text.length ?? 0;
+    // A shorter reply: what comes after it is still after the board.
+    const written = lettersWritten({ ...state, turns });
+    const fit = (board: LiveBoard): LiveBoard => ({
+      ...board,
+      since: {
+        ...board.since,
+        ...(board.since.event === action.event && board.since.at > length
+          ? { at: length }
+          : {}),
+        said: Math.min(board.since.said ?? 0, written),
+      },
+    });
     return {
       ...state,
       turns,
-      // A shorter reply: what comes after it is still after the board.
-      boards: state.boards.map((board) =>
-        board.since.event === action.event && board.since.at > length
-          ? { ...board, since: { ...board.since, at: length } }
-          : board,
-      ),
+      boards: state.boards.map(fit),
+      coming: state.coming.map(fit),
     };
   }
   // The same reply can be sent again, whole or in the pieces a drawing cut it

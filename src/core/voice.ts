@@ -217,7 +217,7 @@ function voiceTools(language: VoiceLanguage) {
 				type: "object", required: ["id", "learner_answer"],
 				properties: {
 					id: text(say("El id de la escena.", "The scene's id.")),
-					learner_answer: text(say("Lo que el estudiante contestó a tu última pregunta, en pocas palabras, aunque esté mal o incompleto. Vacío si no contestó, pidió que repitas o dijo que no entendió.", "What the learner answered to your last question, in a few words, even if wrong or partial. Empty if they did not answer, asked you to repeat or said they did not follow.")),
+					learner_answer: text(say("Si esta escena responde a la pregunta de otra: lo que el estudiante contestó a esa pregunta, en pocas palabras, aunque esté mal o incompleto. Vacío en los demás casos, también si pidió que repitas o dijo que no entendió.", "If this scene answers another one's question: what the learner answered to that question, in a few words, even if wrong or partial. Empty in any other case, also if they asked you to repeat or said they did not follow.")),
 				},
 			},
 		},

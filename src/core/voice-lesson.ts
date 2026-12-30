@@ -61,8 +61,8 @@ export function scenePrompt(tools: readonly { name: string; description: string;
 Five to seven scenes. They tell one story around a single small example that runs from the first scene to the last. Name the scenes of each step in the plan, as in "(s2, s3)".
 - Work out every number first. What is drawn, written and said must use the same numbers in the same unit: if the drawing shows a unit vector, the formula and the plan speak of that unit vector.
 - The learner reads the mathematics while hearing it. The scene that introduces a matrix, a vector or a formula writes it, and every drawing carries in latex the mathematics it shows. It is read on a phone: at most about 30 visible characters per row and three rows, using \\begin{aligned} for more than one.
-- explain teaches the scene to someone who has not seen it before: what each symbol is, what happens to the numbers, and why it has to be so. Formulas go in words. It stops before the answer to ask.
-- Each scene stands alone: everything its explanation and its question rely on is on that board, including who each symbol belongs to.
+- explain teaches the scene to someone who has not seen it before: what each symbol is, what happens to the numbers, and why it has to be so: a rule comes with its reason. Formulas go in words. A conclusion the learner could reach alone is left for ask, not told.
+- Each scene stands alone: everything its explanation and its question rely on is on that board, including who each symbol belongs to. The answer to its own question is not.
 - A calculation or a comparison goes in show_on_screen as a Markdown table: three columns and five rows at most, words as headers, the sum in the cell, as in 16 − 7 = 9. Inside a table write \\mid or \\parallel, never a vertical bar.
 - In draw_bars, before is only for a value that really changes to the new one, never for a gradient or a single training step.
 - One new thing per scene. To take a drawing one step further, repeat its shapes exactly and add the new ones.
