@@ -201,6 +201,13 @@ test("a reply cut short does not leave the next scene waiting for more", () => {
   });
   call = liveCall(call, { type: "tick", captions: newCaptions(), now: 5000 });
   call = liveCall(call, { type: "interrupted" });
+  // The correction can come after the next reply began.
+  const late = liveCall(liveCall(call, part("palabra ".repeat(10), 2)), {
+    type: "correction",
+    text: "Pa",
+    event: 1,
+  });
+  assert.ok(openScene(scenes, late, { id: "s2" }).board);
   call = liveCall(call, { type: "correction", text: "Pa", event: 1 });
   call = liveCall(call, part("palabra ".repeat(4), 2));
   assert.ok(!openScene(scenes, call, { id: "s2" }).board);

@@ -296,17 +296,33 @@ export function liveCall(state: LiveCall, action: LiveEvent): LiveCall {
         ({ role, event }) => role === "tutor" && event === action.event,
       )?.text.length ?? 0;
     // A shorter reply: what comes after it is still after the board.
+    const lettersOf = (list: LiveTurn[]) =>
+      letterCount(
+        list.findLast(
+          ({ role, event }) => role === "tutor" && event === action.event,
+        )?.text ?? "",
+      );
+    const kept = lettersOf(turns);
+    const lost = lettersOf(state.turns) - kept;
     const written = lettersWritten({ ...state, turns });
-    const fit = (board: LiveBoard): LiveBoard => ({
-      ...board,
-      since: {
-        ...board.since,
-        ...(board.since.event === action.event && board.since.at > length
-          ? { at: length }
-          : {}),
-        said: Math.min(board.since.said ?? 0, written),
-      },
-    });
+    const fit = (board: LiveBoard): LiveBoard => {
+      const { event, at, letters, said = 0 } = board.since;
+      const same = event === action.event;
+      // Only what was taken away before the board changes its count.
+      const gone = same
+        ? Math.max(0, letters - kept)
+        : event > action.event
+          ? lost
+          : 0;
+      return {
+        ...board,
+        since: {
+          ...board.since,
+          at: same ? Math.min(at, length) : at,
+          said: Math.max(0, Math.min(said - gone, written)),
+        },
+      };
+    };
     return {
       ...state,
       turns,

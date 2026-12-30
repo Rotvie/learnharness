@@ -291,7 +291,11 @@ function LiveCall() {
           }
         },
         onInterruption: () => {
-          hush(captions, Date.now());
+          hush(
+            captions,
+            Date.now(),
+            now.current.turns.findLast(({ role }) => role === "tutor")?.event,
+          );
           const missed = now.current.coming.map(({ title }) => title);
           dispatch({ type: "interrupted" });
           if (!missed.length) return;
@@ -495,7 +499,7 @@ function LiveCall() {
             event={reply.event}
             captions={captions}
             speaking={isSpeaking}
-            premise={wide || (!answer && height >= 700)}
+            premise={height >= 700 && (wide || !answer)}
             style={answer ? { ...small, color: colors.muted } : size}
           />
         )}
@@ -639,25 +643,24 @@ function LiveCall() {
               </View>
             )}
           </View>
-          {current &&
-            last &&
-            (beside ? (
-              <View style={[styles.caption, styles.beside]}>
-                {words(false)}
-              </View>
-            ) : (
-              // A long question scrolls: it must not push the board away.
-              <ScrollView
-                style={{ flexGrow: 0, flexShrink: 0, maxHeight: height * 0.35 }}
-                contentContainerStyle={[
-                  styles.caption,
-                  wide && { minHeight: 180 },
-                ]}
-                alwaysBounceVertical={false}
-              >
-                {words(false)}
-              </ScrollView>
-            ))}
+          {current && last && (
+            // A long question scrolls: it must not push the board away.
+            <ScrollView
+              style={
+                beside
+                  ? { flex: 2 }
+                  : { flexGrow: 0, flexShrink: 0, maxHeight: height * 0.35 }
+              }
+              contentContainerStyle={[
+                styles.caption,
+                wide && { minHeight: 180 },
+                beside && { flexGrow: 1 },
+              ]}
+              alwaysBounceVertical={false}
+            >
+              {words(false)}
+            </ScrollView>
+          )}
         </View>
       )}
 
@@ -757,7 +760,6 @@ const styles = StyleSheet.create({
     minHeight: 34,
   },
   row: { flexDirection: "row", paddingHorizontal: 12 },
-  beside: { flex: 2, alignSelf: "center" },
   stage: {
     ...column,
     flexGrow: 1,

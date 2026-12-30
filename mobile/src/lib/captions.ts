@@ -69,7 +69,19 @@ export function hear(
 }
 
 /** The learner spoke over the tutor: nothing more of it will be heard. */
-export function hush(captions: Captions, now: number): void {
+export function hush(captions: Captions, now: number, event?: number): void {
+  // Written, and interrupted before any of its sound came.
+  if (
+    event !== undefined &&
+    captions.speeches.size &&
+    !captions.speeches.has(event)
+  )
+    captions.speeches.set(event, {
+      letters: [],
+      start: now,
+      end: now,
+      mark: false,
+    });
   for (const speech of captions.speeches.values()) {
     speech.letters = speech.letters.filter((at) => at <= now);
     speech.end = Math.min(speech.end, now);
@@ -139,14 +151,19 @@ export function heardUntil(text: string, letters: number): number {
 export const letterCount = (text: string) =>
   [...text].filter((char) => LETTER.test(char)).length;
 
-/** "p. ej." and "vs." end no sentence. */
+/** "vs. PCA" and "U.S. average" go on: the full stop ends no sentence. */
 const SHORTENED =
-  /(?:^|[\s(])(?:p|ej|e\.g|i\.e|vs|etc|aprox|fig|eq|ec|dr|dra|sr|sra|mr|mrs|ms|prof)\.$/i;
+  /(?:^|[\s(])(?:ej|e\.g|i\.e|vs|aprox|fig|eq|ec|dr|dra|sr|sra|mr|mrs|ms|prof|(?:\p{L}\.)+\p{L})\.$/iu;
 /** Where each sentence ends, its closing marks included. */
 const sentenceEnds = (source: string): number[] =>
   [...source.matchAll(/[.!?…]+["»”)]*(?=\s)|\n+/g)]
     .map((match) => match.index! + match[0].length)
-    .filter((end) => !SHORTENED.test(source.slice(Math.max(0, end - 8), end)));
+    .filter(
+      (end) =>
+        source[end - 1] === "\n" ||
+        (!/^\s*\p{Ll}/u.test(source.slice(end)) &&
+          !SHORTENED.test(source.slice(Math.max(0, end - 10), end))),
+    );
 
 const LONG = 150;
 /** Splits a reply into what fits on screen at once: whole sentences, and long

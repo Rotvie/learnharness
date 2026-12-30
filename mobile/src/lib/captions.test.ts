@@ -45,6 +45,17 @@ test("an interruption stops the words where they were", () => {
   hear(captions, 2, timed("ab"), 700);
   assert.equal(lettersSaid(captions, 2, 900), 1);
 });
+test("a reply interrupted before its sound was never heard", () => {
+  const captions = newCaptions();
+  hear(captions, 1, timed("ab"), 0);
+  hush(captions, 900, 2);
+  assert.equal(wasCut(captions, 2), true);
+  assert.equal(lettersSaid(captions, 2, 9999), 0);
+  // A call that brings no timing keeps the usual pace.
+  const silent = newCaptions();
+  hush(silent, 900, 2);
+  assert.equal(wasCut(silent, 2), false);
+});
 test("whole words light up", () => {
   assert.equal(spokenUntil("¿Qué es PCA?", 0), 0);
   assert.equal(spokenUntil("¿Qué es PCA?", 1), 4);
@@ -96,6 +107,15 @@ test("a closing question is shown whole, with what it rests on", () => {
       "Take one method vs. another, e.g. PCA. What changes with SVD vs. PCA?",
     )!.question,
     "What changes with SVD vs. PCA?",
+  );
+  assert.equal(
+    closing("Two countries. What does the U.S. average tell us?")!.question,
+    "What does the U.S. average tell us?",
+  );
+  // A variable at the end of a sentence is not an abbreviation.
+  assert.equal(
+    closing("We call the probability p. What is its value?")!.question,
+    "What is its value?",
   );
   assert.equal(
     closing("Es así. Si T crece mucho, ¿qué queda del orden?")!.question,
