@@ -677,6 +677,9 @@ describe("the plan before a call", () => {
 		assert.deepEqual(read(scenes), ["s1", "s2"]);
 		assert.deepEqual(read([scenes[1], scenes[0], scenes[0]]), ["s1"], "an answer needs its question before it, and a name is used once");
 		assert.deepEqual(read([{ ...scenes[0], tool: "end_call" }, { ...scenes[0], args: {} }, null, 3]), []);
+		const [, formula] = readLesson(`plan<scenes>${JSON.stringify([scenes[0], { ...scenes[1], explain: " Dos\n frases. " }])}</scenes>`, BOARD_TOOLS).scenes;
+		assert.equal(formula?.args.with_drawing, false, "it looks the same wherever the talk opens it");
+		assert.equal(formula?.explain, "Dos frases.");
 		assert.deepEqual(readLesson("plan", BOARD_TOOLS), { plan: "plan", scenes: [] });
 		assert.deepEqual(readLesson("plan <scenes>[{", BOARD_TOOLS), { plan: "plan", scenes: [] });
 	});
@@ -709,7 +712,8 @@ describe("the plan before a call", () => {
 	it("gives the call its boards, saves them, and shows them in the recap", async () => {
 		const response = await startVoiceSession(post({ topic: "ECC", lesson: "lesson-cccc" }), async () => written);
 		const start = await response.json() as { id: string; scenes: unknown; variables: Record<string, string> };
-		assert.deepEqual(start.scenes, scenes);
+		const alone = [scenes[0], { ...scenes[1], args: { ...scenes[1]!.args, with_drawing: false } }];
+		assert.deepEqual(start.scenes, alone);
 		assert.match(start.variables.scenes!, /^No hay escenas/, "the phone writes the list it can draw");
 		const call = (request_id: string, id: string) => ({ request_id, tool_name: "show_scene", params_as_json: JSON.stringify({ id }) });
 		const { boards } = readConversation({ transcript: [
@@ -718,7 +722,7 @@ describe("the plan before a call", () => {
 			{ role: "agent", tool_calls: [call("d", "s2")] },
 		] }, voiceStore.get(start.id)!.scenes);
 		const visual = { tool: "draw_flow", steps: ["a", "b"] };
-		assert.deepEqual(boards, [{ title: "Ciclo", markdown: "$$\nx\n$$", visual }, { title: "Fórmula", markdown: "$y$", visual }]);
+		assert.deepEqual(boards, [{ title: "Ciclo", markdown: "$$\nx\n$$", visual }, { title: "Fórmula", markdown: "$y$" }]);
 		assert.ok(!("scenes" in await (await one.GET(new Request("http://x"), context(start.id))).json()));
 	});
 	it("answers the first request at once, so the phone can offer to skip it", async () => {

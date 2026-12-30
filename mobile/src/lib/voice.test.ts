@@ -14,12 +14,13 @@ import {
 } from "./voice";
 import { keptAfter, RpcError } from "./transport";
 
-/** A step of the call with no sound, where boards are never held for long. */
+let clockNow = 0;
+/** A step of the call with no sound, each long after the one before. */
 const liveCall: typeof step = (state, action) =>
   step(step(state, action), {
     type: "tick",
     captions: newCaptions(),
-    now: 10_000,
+    now: (clockNow += 10_000),
   });
 
 const say = (
@@ -175,6 +176,8 @@ test("a board knows how far the reply had come when it appeared", () => {
     at: 0,
     letters: 0,
     asked: 0,
+    said: 0,
+    answers: 0,
   });
   const spoken = say(first, "tutor", "Es un ciclo.", 3);
   const second = liveCall(spoken, { type: "board", board });
@@ -183,6 +186,8 @@ test("a board knows how far the reply had come when it appeared", () => {
     at: 12,
     letters: 9,
     asked: 0,
+    said: 9,
+    answers: 0,
   });
   const cut = liveCall(second, { type: "correction", text: "Es", event: 3 });
   assert.equal(cut.boards[1].since.at, 2);
@@ -236,17 +241,32 @@ test("a board waits for the words it goes with, and an interruption drops it", (
   let call = step(emptyCall, { type: "board", board: board("uno"), now: 0 });
   call = step(call, { type: "message", role: "tutor", text, event: 3 });
   call = step(call, { type: "board", board: board("dos"), now: 0 });
+  call = step(call, { type: "tick", captions, now: 0 });
   const at = (now: number) => step(call, { type: "tick", captions, now });
   assert.deepEqual(
     at(300).boards.map(({ title }) => title),
     ["uno"],
   );
   assert.equal(at(1500).coming.length, 1);
-  assert.equal(at(3000).boards.at(-1)?.title, "dos");
+  // The first one stays a while, however fast the voice goes.
+  const seen = at(300);
+  const then = (now: number, state = seen) =>
+    step(state, { type: "tick", captions, now }).boards.length;
+  assert.deepEqual([then(3900), then(4000)], [1, 2]);
+  const answered = step(seen, {
+    type: "message",
+    role: "learner",
+    text: "Ya",
+    event: 4,
+  });
+  assert.equal(then(3000, answered), 2);
   // The reply ended, or no sound ever came: it is shown all the same.
   assert.equal(at(60_000).coming.length, 0);
   const silent = (now: number) =>
-    step(call, { type: "tick", captions: newCaptions(), now }).coming.length;
+    step(
+      { ...call, boards: [] },
+      { type: "tick", captions: newCaptions(), now },
+    ).coming.length;
   assert.deepEqual([silent(1000), silent(1600)], [1, 0]);
   const cut = step(at(1500), { type: "interrupted" });
   assert.deepEqual([cut.boards.length, cut.coming.length], [1, 0]);
@@ -285,5 +305,79 @@ test("a board waits for the words it goes with, and an interruption drops it", (
     at: 0,
     letters: 0,
     asked: 1600,
+    said: 23,
+    answers: 1,
   });
+});
+test("boards asked for in a row come on screen one by one", () => {
+  let call = emptyCall;
+  const ask = (title: string, joins = false) => {
+    call = step(call, {
+      type: "board",
+      board: { title, markdown: title, joins },
+      now: 0,
+    });
+  };
+  ask("uno");
+  ask("dos");
+  ask("tres");
+  const captions = newCaptions();
+  const shown: [string, number][] = [];
+  for (let now = 0; now < 20_000; now += 80) {
+    const before = call.boards.length;
+    call = step(call, { type: "tick", captions, now });
+    if (call.boards.length > before)
+      shown.push([call.boards.at(-1)!.title, now]);
+  }
+  assert.deepEqual(shown, [
+    ["uno", 0],
+    ["dos", 4000],
+    ["tres", 8000],
+  ]);
+});
+test("a formula that joins its drawing does not wait", () => {
+  const asked = [
+    boardOf("draw_flow", { title: "Ciclo", steps: ["a", "b"] }),
+    { title: "F", markdown: "$x$", joins: true },
+  ].reduce(
+    (state, board) => step(state, { type: "board", board, now: 0 }),
+    emptyCall,
+  );
+  const tick = (state: typeof asked, now: number) =>
+    step(state, { type: "tick", captions: newCaptions(), now });
+  assert.equal(tick(tick(asked, 0), 80).boards.length, 2);
+});
+test("the whole reply, arriving late, does not undo what was heard", () => {
+  const whole = "La ventaja compara y además";
+  let call = part(emptyCall, whole, 4);
+  call = step(call, { type: "correction", text: "La ventaja", event: 4 });
+  call = say(call, "tutor", whole, 4);
+  call = part(call, " mucho", 4);
+  assert.deepEqual(
+    call.turns.map(({ text }) => text),
+    ["La ventaja"],
+  );
+  assert.equal(say(call, "tutor", "Dime", 6).turns.length, 2);
+});
+test("a reply nobody heard does not come back", () => {
+  const whole = "Nadie oyó esto.";
+  let call = part(emptyCall, whole, 1);
+  call = step(call, { type: "interrupted" });
+  call = step(call, { type: "correction", text: "", event: 1 });
+  call = part(say(call, "tutor", whole, 1), " Ni esto.", 1);
+  assert.deepEqual(call.turns, []);
+  // Not after another interruption either.
+  call = say(step(call, { type: "interrupted" }), "tutor", whole, 1);
+  assert.deepEqual(call.turns, []);
+  call = say(call, "learner", "Espera", 2);
+  assert.equal(say(call, "tutor", "Dime", 3).turns.length, 2);
+});
+test("an earlier reply whose text comes late is still shown", () => {
+  let call = part(emptyCall, "Y ahora esto.", 2);
+  call = step(call, { type: "interrupted" });
+  call = say(call, "tutor", "Lo de antes.", 1);
+  assert.equal(call.turns.length, 2);
+  // Even if what was heard of it was told first.
+  call = step(emptyCall, { type: "correction", text: "Lo de", event: 1 });
+  assert.equal(say(call, "tutor", "Lo de antes.", 1).turns.length, 1);
 });

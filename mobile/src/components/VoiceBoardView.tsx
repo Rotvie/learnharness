@@ -14,6 +14,7 @@ export function VoiceBoardView({
   room,
   background,
   focus,
+  size,
 }: {
   /** Every board of the call: a drawing may continue the ones before it. */
   boards: VoiceBoard[];
@@ -24,6 +25,8 @@ export function VoiceBoardView({
   background?: string;
   /** The figures the tutor is naming. */
   focus?: number[];
+  /** Of its text and formulas. */
+  size?: number;
 }) {
   const board = boards[index];
   const visual = useMemo(
@@ -52,7 +55,7 @@ export function VoiceBoardView({
       )}
       {!!board.markdown && (
         <View onLayout={(event) => setWords(event.nativeEvent.layout.height)}>
-          <Prose text={board.markdown} />
+          <Prose text={board.markdown} size={size} />
         </View>
       )}
     </View>

@@ -23,6 +23,8 @@ interface Speech {
   mark: boolean;
   /** The learner spoke over it. */
   cut?: true;
+  /** The call brings no timing: how much was said is only a guess. */
+  untimed?: true;
 }
 export interface Captions {
   speeches: Map<number, Speech>;
@@ -69,7 +71,18 @@ export function hear(
 }
 
 /** The learner spoke over the tutor: nothing more of it will be heard. */
-export function hush(captions: Captions, now: number): void {
+export function hush(captions: Captions, now: number, event?: number): void {
+  // Written, and interrupted before any of its sound came, unless this call
+  // brings no timing at all.
+  const timed = [...captions.speeches.values()].some(({ untimed }) => !untimed);
+  if (event !== undefined && !captions.speeches.has(event))
+    captions.speeches.set(event, {
+      letters: [],
+      start: now,
+      end: now,
+      mark: false,
+      ...(timed ? {} : { untimed: true }),
+    });
   for (const speech of captions.speeches.values()) {
     speech.letters = speech.letters.filter((at) => at <= now);
     speech.end = Math.min(speech.end, now);
@@ -86,7 +99,7 @@ export function lettersSaid(
   now: number,
 ): number | null {
   const speech = captions.speeches.get(event);
-  if (!speech) return null;
+  if (!speech || speech.untimed) return null;
   let count = 0;
   while (count < speech.letters.length && speech.letters[count] <= now) count++;
   return count;
@@ -139,6 +152,19 @@ export function heardUntil(text: string, letters: number): number {
 export const letterCount = (text: string) =>
   [...text].filter((char) => LETTER.test(char)).length;
 
+/** "vs. PCA" and "U.S. average" go on: the full stop ends no sentence. */
+const SHORTENED =
+  /(?:^|[\s(])(?:ej|e\.g|i\.e|vs|aprox|fig|eq|ec|dr|dra|sr|sra|mr|mrs|ms|prof|(?:\p{L}\.)+\p{L})\.$/iu;
+/** Where each sentence ends, its closing marks included. */
+const sentenceEnds = (source: string): number[] =>
+  [...source.matchAll(/[.!?…]+["'»”’)]*(?=\s)|\n+/g)]
+    .map((match) => match.index! + match[0].length)
+    .filter(
+      (end) =>
+        !/^\s*\p{Ll}/u.test(source.slice(end)) &&
+        !SHORTENED.test(source.slice(Math.max(0, end - 10), end)),
+    );
+
 const LONG = 150;
 /** Splits a reply into what fits on screen at once: whole sentences, and long
  * ones at a comma. Each part knows where it starts in the text. */
@@ -153,8 +179,7 @@ export function phrases(source: string): { from: number; text: string }[] {
     else parts.push({ from, text });
   };
   let from = 0;
-  for (const match of source.matchAll(/[.!?…]+["»”)]*(?=\s)|\n+/g)) {
-    const to = match.index! + match[0].length;
+  for (const to of sentenceEnds(source)) {
     split(from, to);
     from = to;
   }
@@ -180,8 +205,53 @@ export function phrases(source: string): { from: number; text: string }[] {
   }
 }
 
+/** A longer question is read in parts, like any other sentence. */
+const QUESTION = 220;
+const PREMISE = 96;
+/** The question that closes a reply, whole, and the sentence it rests on. */
+export function closing(
+  text: string,
+): { from: number; question: string; premise: string } | null {
+  const end = text.trimEnd();
+  if (!/\?["'»”’)]*$/.test(end)) return null;
+  // In Spanish the opening mark says where the question is still going on.
+  const opened = end.lastIndexOf("¿");
+  const starts = [
+    0,
+    ...sentenceEnds(end).map(
+      (to) => to + (end.slice(to).length - end.slice(to).trimStart().length),
+    ),
+  ].filter((start) => start < end.length && (opened < 0 || start <= opened));
+  const from = starts.at(-1)!;
+  const question = end.slice(from);
+  if (question.length > QUESTION) return null;
+  const before = end.slice(starts.at(-2) ?? from, from).trim();
+  // "Exacto." is not what the question rests on.
+  if (before.length < 24) return { from, question, premise: "" };
+  // Its end is what the question leans on. Two lines on a phone.
+  const premise =
+    before.length <= PREMISE
+      ? before
+      : `…${before.slice(-PREMISE).replace(/^\S*\s/, "")}`;
+  return { from, question, premise };
+}
+
 /** What to show of a reply when `spoken` characters of it were said. */
-export function phraseAt(text: string, spoken: number) {
+export function phraseAt(
+  text: string,
+  spoken: number,
+  /** Nothing more of it will come: only then is its last question the end. */
+  whole = true,
+): { said: string; coming: string; premise?: string } {
+  const last = whole ? closing(text) : null;
+  if (last && spoken > last.from) {
+    const said = Math.min(last.question.length, spoken - last.from);
+    return {
+      said: last.question.slice(0, said),
+      coming: last.question.slice(said),
+      ...(last.premise ? { premise: last.premise } : {}),
+    };
+  }
   const parts = phrases(text);
   const index = Math.max(
     0,
@@ -193,4 +263,18 @@ export function phraseAt(text: string, spoken: number) {
   const shown = part.text.trim();
   const said = Math.min(shown.length, Math.max(0, spoken - part.from - lead));
   return { said: shown.slice(0, said), coming: shown.slice(said) };
+}
+
+/** The same for a reply the learner may have spoken over: what was not heard by
+ * then is not shown, not even dim, however long it has been quiet. */
+export function captionAt(
+  text: string,
+  shown: number,
+  spoken: number,
+  cut: boolean,
+  whole = true,
+): ReturnType<typeof phraseAt> {
+  return cut
+    ? { ...phraseAt(text, spoken, whole), coming: "" }
+    : phraseAt(text, shown, whole);
 }

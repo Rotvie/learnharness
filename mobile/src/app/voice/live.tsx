@@ -119,6 +119,7 @@ function LiveCall() {
   }, []);
   /** The reply whose tool is about to run. */
   const asking = useRef<number | undefined>(undefined);
+  const [held] = useState(() => new Map<string, number>());
   const [title, setTitle] = useState(topic ?? "Voice");
   const [error, setError] = useState<string | null>(null);
   const [paused, setPaused] = useState(false);
@@ -236,6 +237,7 @@ function LiveCall() {
               now.current,
               input,
               event,
+              held,
             );
             if (board) {
               dispatch({ type: "board", board, now: Date.now(), event });
@@ -289,7 +291,11 @@ function LiveCall() {
           }
         },
         onInterruption: () => {
-          hush(captions, Date.now());
+          hush(
+            captions,
+            Date.now(),
+            now.current.turns.findLast(({ role }) => role === "tutor")?.event,
+          );
           const missed = now.current.coming.map(({ title }) => title);
           dispatch({ type: "interrupted" });
           if (!missed.length) return;
@@ -364,6 +370,7 @@ function LiveCall() {
     leave,
     captions,
     dispatch,
+    held,
   ]);
 
   useEffect(() => {
@@ -492,6 +499,9 @@ function LiveCall() {
             event={reply.event}
             captions={captions}
             speaking={isSpeaking}
+            whole={reply.raw === undefined}
+            corrected={!!reply.corrected}
+            premise={height >= 700 && (wide || !answer)}
             style={answer ? { ...small, color: colors.muted } : size}
           />
         )}
@@ -579,6 +589,7 @@ function LiveCall() {
                   index={shown}
                   animate={board === null}
                   focus={focus}
+                  size={wide ? 24 : undefined}
                   // Without the padding.
                   room={stage - 56}
                 />
@@ -636,15 +647,22 @@ function LiveCall() {
             )}
           </View>
           {current && last && (
-            <View
-              style={[
+            // A long question scrolls: it must not push the board away.
+            <ScrollView
+              style={
+                beside
+                  ? { flex: 2 }
+                  : { flexGrow: 0, flexShrink: 0, maxHeight: height * 0.35 }
+              }
+              contentContainerStyle={[
                 styles.caption,
-                wide && { minHeight: 150 },
-                beside && styles.beside,
+                wide && { minHeight: 180 },
+                beside && { flexGrow: 1 },
               ]}
+              alwaysBounceVertical={false}
             >
               {words(false)}
-            </View>
+            </ScrollView>
           )}
         </View>
       )}
@@ -745,7 +763,6 @@ const styles = StyleSheet.create({
     minHeight: 34,
   },
   row: { flexDirection: "row", paddingHorizontal: 12 },
-  beside: { flex: 2, alignSelf: "center" },
   stage: {
     ...column,
     flexGrow: 1,
@@ -766,7 +783,7 @@ const styles = StyleSheet.create({
   caption: {
     ...column,
     justifyContent: "center",
-    minHeight: 132,
+    minHeight: 156,
     paddingHorizontal: 24,
     paddingVertical: 12,
   },

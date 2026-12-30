@@ -332,21 +332,40 @@ function rulesFor(fontSize: number, color: string = colors.text): RenderRules {
   }
   return rules;
 }
-const rules = rulesFor(PROSE_SIZE);
+const sizedStyles = new Map([[PROSE_SIZE, style]]);
+/** The same prose, larger: a board is read from further away than a chat. */
+function styleFor(size: number): typeof style {
+  let sized = sizedStyles.get(size);
+  if (!sized) {
+    sized = {
+      ...style,
+      body: { ...style.body, fontSize: size },
+      textgroup: { lineHeight: Math.round((size * 27) / PROSE_SIZE) },
+    };
+    sizedStyles.set(size, sized);
+  }
+  return sized;
+}
 
-export const Prose = memo(function Prose({ text }: { text: string }) {
+export const Prose = memo(function Prose({
+  text,
+  size = PROSE_SIZE,
+}: {
+  text: string;
+  size?: number;
+}) {
   return (
     <Markdown
-      style={style}
+      style={styleFor(size)}
       markdownit={markdownit}
-      rules={rules}
+      rules={rulesFor(size)}
       onLinkPress={(url) => {
         if (/^https?:\/\//i.test(url))
           void Linking.openURL(url).catch(() => {});
         return false;
       }}
     >
-      {promoteTallMath(alerts(text), (tex) => tooTall(tex, PROSE_SIZE))}
+      {promoteTallMath(alerts(text), (tex) => tooTall(tex, size))}
     </Markdown>
   );
 });

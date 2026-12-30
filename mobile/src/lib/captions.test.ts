@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  captionAt,
+  closing,
   hear,
   hush,
   lettersSaid,
@@ -44,6 +46,21 @@ test("an interruption stops the words where they were", () => {
   hear(captions, 2, timed("ab"), 700);
   assert.equal(lettersSaid(captions, 2, 900), 1);
 });
+test("a reply interrupted before its sound was never heard", () => {
+  const captions = newCaptions();
+  hear(captions, 1, timed("ab"), 0);
+  hush(captions, 900, 2);
+  assert.equal(wasCut(captions, 2), true);
+  assert.equal(lettersSaid(captions, 2, 9999), 0);
+  // A call that brings no timing only guesses how much was heard.
+  const silent = newCaptions();
+  hush(silent, 900, 2);
+  hush(silent, 1900, 4);
+  for (const event of [2, 4]) {
+    assert.equal(wasCut(silent, event), true);
+    assert.equal(lettersSaid(silent, event, 9999), null);
+  }
+});
 test("whole words light up", () => {
   assert.equal(spokenUntil("¿Qué es PCA?", 0), 0);
   assert.equal(spokenUntil("¿Qué es PCA?", 1), 4);
@@ -68,8 +85,60 @@ test("the question stays once everything was said", () => {
   assert.deepEqual(phraseAt(text, text.length), {
     said: "¿Cuál elegirías tú?",
     coming: "",
+    premise: "La nube se estira en una dirección.",
   });
   assert.deepEqual(phraseAt("", 0), { said: "", coming: "" });
+});
+test("a closing question is shown whole, with what it rests on", () => {
+  const long =
+    "Bed is four times as likely as roof. Now imagine a student at one third for each word. Given that every word starts from the same place, and that the teacher ranks sofa first, then bed, then roof, which word should be pushed down the most, and why?";
+  const { from, question, premise } = closing(long)!;
+  assert.match(question, /^Given that .* and why\?$/);
+  assert.ok(question.length > 150, "longer than one phrase");
+  assert.equal(premise, "Now imagine a student at one third for each word.");
+  assert.deepEqual(phraseAt(long, from + 5), {
+    said: "Given",
+    coming: question.slice(5),
+    premise,
+  });
+  // Until the voice gets to it, the words before it are shown as always.
+  assert.equal(phraseAt(long, from - 5).premise, undefined);
+  assert.equal(
+    closing("Exacto. ¿Qué pasa si usas p. ej. PCA en vez de SVD?")!.question,
+    "¿Qué pasa si usas p. ej. PCA en vez de SVD?",
+  );
+  assert.equal(
+    closing(
+      "Take one method vs. another, e.g. PCA. What changes with SVD vs. PCA?",
+    )!.question,
+    "What changes with SVD vs. PCA?",
+  );
+  assert.equal(
+    closing("Two countries. What does the U.S. average tell us?")!.question,
+    "What does the U.S. average tell us?",
+  );
+  // A variable at the end of a sentence is not an abbreviation.
+  assert.equal(
+    closing("We call the probability p. What is its value?")!.question,
+    "What is its value?",
+  );
+  assert.equal(
+    closing("Es así. Si T crece mucho, ¿qué queda del orden?")!.question,
+    "Si T crece mucho, ¿qué queda del orden?",
+  );
+  // A long premise keeps its end, from a word's start.
+  assert.match(
+    closing(`${"word ".repeat(30)}and the last part. Why?`)!.premise,
+    /^…word .*and the last part\.$/,
+  );
+  assert.equal(closing("¿Por qué? Piensa en la cama."), null);
+  assert.equal(closing("La mitad de lo que..."), null, "interrupted");
+  assert.deepEqual(closing("¿Por qué?"), {
+    from: 0,
+    question: "¿Por qué?",
+    premise: "",
+  });
+  assert.equal(closing(`¿${"x ".repeat(200)}?`), null, "too long to stay");
 });
 test("late audio of an interrupted reply does not delay the next one", () => {
   const captions = newCaptions();
@@ -85,4 +154,32 @@ test("late audio of an interrupted reply does not delay the next one", () => {
   assert.equal(lettersSaid(captions, 2, 750), 1);
   assert.equal(wasCut(captions, 1), true);
   assert.equal(wasCut(captions, 2), false);
+});
+
+test("what the learner spoke over is not shown, not even dim", () => {
+  const text = "The answer is nine. Why?";
+  const all = text.length;
+  assert.deepEqual(captionAt(text, all, 0, true), { said: "", coming: "" });
+  assert.deepEqual(captionAt(text, all, 10, true), {
+    said: "The answer",
+    coming: "",
+  });
+  assert.equal(captionAt(text, 0, 0, false).coming, text);
+  assert.equal(captionAt(text, all, 0, false).said, "Why?");
+});
+test("a question is the end only once the whole reply is there", () => {
+  const text = "The answer is nine here. Right, but why?";
+  assert.equal(phraseAt(text, text.length, false).premise, undefined);
+  assert.equal(phraseAt(text, text.length).premise, "The answer is nine here.");
+});
+test("a closing question is found quoted, or written on two lines", () => {
+  for (const [open, close] of ["‘’", "''", "“”"])
+    assert.equal(
+      closing(`Exacto. ${open}Why nine?${close}`)?.question,
+      `${open}Why nine?${close}`,
+    );
+  assert.equal(
+    closing("Look at this. Why does it\ngrow with the angle?")?.question,
+    "Why does it\ngrow with the angle?",
+  );
 });

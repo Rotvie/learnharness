@@ -103,14 +103,26 @@ type LiveTurn = VoiceTurn & {
   event: number;
   /** The reply as received, marks included, while it is still arriving. */
   raw?: string;
+  /** Only what was heard of it before the learner interrupted. */
+  corrected?: true;
 };
 /** A board of the call going on, and how far the reply had come when it
  * appeared: the words before it were about something else. */
 export type LiveBoard = VoiceBoard & {
-  since: { event: number; at: number; letters: number; asked: number };
+  since: {
+    event: number;
+    at: number;
+    letters: number;
+    asked: number;
+    /** Letters of the tutor in the whole call by then, and learner turns. */
+    said?: number;
+    answers?: number;
+  };
   scene?: string;
   /** How many times the learner had spoken when it came on screen. */
   answers?: number;
+  /** When it came on screen. */
+  shown?: number;
 };
 export interface LiveCall {
   turns: LiveTurn[];
@@ -123,6 +135,8 @@ export interface LiveCall {
   cut: number | null;
   /** The tutor said nothing since then. */
   hushed: boolean;
+  /** Replies of which nothing was heard: their text can still arrive. */
+  unheard: number[];
 }
 export const emptyCall: LiveCall = {
   turns: [],
@@ -130,9 +144,16 @@ export const emptyCall: LiveCall = {
   coming: [],
   cut: null,
   hushed: false,
+  unheard: [],
 };
 export const timesSpoken = ({ turns }: LiveCall) =>
   turns.filter(({ role }) => role === "learner").length;
+/** Everything the tutor has written so far, in letters. */
+export const lettersWritten = ({ turns }: LiveCall) =>
+  turns.reduce(
+    (sum, { role, text }) => sum + (role === "tutor" ? letterCount(text) : 0),
+    0,
+  );
 const lastReply = ({ turns }: LiveCall) =>
   turns.findLast(({ role }) => role === "tutor");
 /** The boards the learner saw, for the recap: some were asked for and dropped. */
@@ -170,25 +191,30 @@ export type LiveEvent =
   /** The learner spoke over the tutor: what was coming will not be explained. */
   | { type: "interrupted" };
 
+/** The least a board stays in sight, however soon the tutor asks for the next. */
+const IN_SIGHT_MS = 4000;
+/** Whether the next board would take away one the learner had no time to see. */
+function tooSoon(state: LiveCall, next: LiveBoard, now: number): boolean {
+  const last = state.boards.at(-1);
+  // A formula that joins the drawing leaves it there.
+  if (!last || (next.visual && next.visual === last.visual)) return false;
+  // Once they speak, what they need is the answer.
+  if (timesSpoken(state) > (last.answers ?? 0)) return false;
+  return now - (last.shown ?? -Infinity) < IN_SIGHT_MS;
+}
+
 export function liveCall(state: LiveCall, action: LiveEvent): LiveCall {
   if (action.type === "tick") {
     // In order: one that is not due holds the ones after it.
-    const held = state.coming.findIndex(
-      ({ since }) => !voiceReached(action.captions, since, action.now),
-    );
-    const due = held < 0 ? state.coming.length : held;
-    return due
-      ? {
-          ...state,
-          boards: [
-            ...state.boards,
-            ...state.coming
-              .slice(0, due)
-              .map((board) => ({ ...board, answers: timesSpoken(state) })),
-          ],
-          coming: state.coming.slice(due),
-        }
-      : state;
+    const [next, ...rest] = state.coming;
+    if (
+      !next ||
+      !voiceReached(action.captions, next.since, action.now) ||
+      tooSoon(state, next, action.now)
+    )
+      return state;
+    const board = { ...next, answers: timesSpoken(state), shown: action.now };
+    return { ...state, boards: [...state.boards, board], coming: rest };
   }
   if (action.type === "interrupted")
     return {
@@ -225,6 +251,8 @@ export function liveCall(state: LiveCall, action: LiveEvent): LiveCall {
             at: reply?.text.length ?? 0,
             letters: letterCount(reply?.text ?? ""),
             asked: action.now ?? 0,
+            said: lettersWritten(state),
+            answers: timesSpoken(state),
           },
         },
       ],
@@ -240,6 +268,7 @@ export function liveCall(state: LiveCall, action: LiveEvent): LiveCall {
   )
     return liveCall({ ...state, hushed: false }, action);
   if (action.type === "part") {
+    if (state.unheard.includes(action.event)) return state;
     const known = state.turns.findLast(
       (turn) => turn.role === "tutor" && turn.event === action.event,
     );
@@ -271,7 +300,12 @@ export function liveCall(state: LiveCall, action: LiveEvent): LiveCall {
     const turns = state.turns
       .map((turn) =>
         turn.role === "tutor" && turn.event === action.event
-          ? { role: turn.role, event: turn.event, text: heard(turn.text) }
+          ? {
+              role: turn.role,
+              event: turn.event,
+              text: heard(turn.text),
+              corrected: true as const,
+            }
           : turn,
       )
       .filter((turn) => turn.text);
@@ -279,15 +313,47 @@ export function liveCall(state: LiveCall, action: LiveEvent): LiveCall {
       turns.findLast(
         ({ role, event }) => role === "tutor" && event === action.event,
       )?.text.length ?? 0;
+    // A shorter reply: what comes after it is still after the board.
+    const lettersOf = (list: LiveTurn[]) =>
+      letterCount(
+        list.findLast(
+          ({ role, event }) => role === "tutor" && event === action.event,
+        )?.text ?? "",
+      );
+    const kept = lettersOf(turns);
+    const lost = lettersOf(state.turns) - kept;
+    const written = lettersWritten({ ...state, turns });
+    const fit = (board: LiveBoard): LiveBoard => {
+      const { event, at, letters, said = 0 } = board.since;
+      const same = event === action.event;
+      // Only what was taken away before the board changes its count.
+      const gone = same
+        ? Math.max(0, letters - kept)
+        : event > action.event
+          ? lost
+          : 0;
+      return {
+        ...board,
+        since: {
+          ...board.since,
+          at: same ? Math.min(at, length) : at,
+          said: Math.max(0, Math.min(said - gone, written)),
+        },
+      };
+    };
     return {
       ...state,
       turns,
-      // A shorter reply: what comes after it is still after the board.
-      boards: state.boards.map((board) =>
-        board.since.event === action.event && board.since.at > length
-          ? { ...board, since: { ...board.since, at: length } }
-          : board,
-      ),
+      // Only for a whole reply: an empty piece leaves the rest of it.
+      unheard:
+        text ||
+        turns.some(
+          ({ role, event }) => role === "tutor" && event === action.event,
+        )
+          ? state.unheard
+          : [...state.unheard, action.event],
+      boards: state.boards.map(fit),
+      coming: state.coming.map(fit),
     };
   }
   // The same reply can be sent again, whole or in the pieces a drawing cut it
@@ -295,6 +361,12 @@ export function liveCall(state: LiveCall, action: LiveEvent): LiveCall {
   const known = state.turns.findLast(
     (turn) => turn.role === action.role && turn.event === action.event,
   );
+  // The whole reply can come after what was heard of it.
+  if (
+    known?.corrected ||
+    (action.role === "tutor" && state.unheard.includes(action.event))
+  )
+    return state;
   // A silent turn arrives as "...".
   const silent = !/[\p{L}\p{N}]/u.test(text);
   if (!known)
