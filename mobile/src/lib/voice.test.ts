@@ -366,6 +366,18 @@ test("a reply nobody heard does not come back", () => {
   call = step(call, { type: "correction", text: "", event: 1 });
   call = part(say(call, "tutor", whole, 1), " Ni esto.", 1);
   assert.deepEqual(call.turns, []);
+  // Not after another interruption either.
+  call = say(step(call, { type: "interrupted" }), "tutor", whole, 1);
+  assert.deepEqual(call.turns, []);
   call = say(call, "learner", "Espera", 2);
   assert.equal(say(call, "tutor", "Dime", 3).turns.length, 2);
+});
+test("an earlier reply whose text comes late is still shown", () => {
+  let call = part(emptyCall, "Y ahora esto.", 2);
+  call = step(call, { type: "interrupted" });
+  call = say(call, "tutor", "Lo de antes.", 1);
+  assert.equal(call.turns.length, 2);
+  // Even if what was heard of it was told first.
+  call = step(emptyCall, { type: "correction", text: "Lo de", event: 1 });
+  assert.equal(say(call, "tutor", "Lo de antes.", 1).turns.length, 1);
 });

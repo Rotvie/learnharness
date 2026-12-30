@@ -135,6 +135,8 @@ export interface LiveCall {
   cut: number | null;
   /** The tutor said nothing since then. */
   hushed: boolean;
+  /** Replies of which nothing was heard: their text can still arrive. */
+  unheard: number[];
 }
 export const emptyCall: LiveCall = {
   turns: [],
@@ -142,6 +144,7 @@ export const emptyCall: LiveCall = {
   coming: [],
   cut: null,
   hushed: false,
+  unheard: [],
 };
 export const timesSpoken = ({ turns }: LiveCall) =>
   turns.filter(({ role }) => role === "learner").length;
@@ -264,14 +267,8 @@ export function liveCall(state: LiveCall, action: LiveEvent): LiveCall {
     action.event > (state.cut ?? -1)
   )
     return liveCall({ ...state, hushed: false }, action);
-  // Gone from the turns, so none of it was heard: the rest of it, or the whole
-  // reply, can still arrive.
-  const unheard = (event: number) =>
-    state.cut !== null &&
-    event <= state.cut &&
-    !state.turns.some((turn) => turn.role === "tutor" && turn.event === event);
   if (action.type === "part") {
-    if (unheard(action.event)) return state;
+    if (state.unheard.includes(action.event)) return state;
     const known = state.turns.findLast(
       (turn) => turn.role === "tutor" && turn.event === action.event,
     );
@@ -347,6 +344,14 @@ export function liveCall(state: LiveCall, action: LiveEvent): LiveCall {
     return {
       ...state,
       turns,
+      // Only for a whole reply: an empty piece leaves the rest of it.
+      unheard:
+        text ||
+        turns.some(
+          ({ role, event }) => role === "tutor" && event === action.event,
+        )
+          ? state.unheard
+          : [...state.unheard, action.event],
       boards: state.boards.map(fit),
       coming: state.coming.map(fit),
     };
@@ -357,7 +362,10 @@ export function liveCall(state: LiveCall, action: LiveEvent): LiveCall {
     (turn) => turn.role === action.role && turn.event === action.event,
   );
   // The whole reply can come after what was heard of it.
-  if (known?.corrected || (action.role === "tutor" && unheard(action.event)))
+  if (
+    known?.corrected ||
+    (action.role === "tutor" && state.unheard.includes(action.event))
+  )
     return state;
   // A silent turn arrives as "...".
   const silent = !/[\p{L}\p{N}]/u.test(text);
