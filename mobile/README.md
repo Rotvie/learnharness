@@ -102,7 +102,11 @@ failure. If a send times out, refresh the session before sending again.
 - Delete a voice conversation: hold it in the list, or open it and tap the bin.
 - On an iPad at least 1000 points wide, the list stays beside the open session.
 - Answer native single/multiple choice, preference and free-recall questions,
-  including confidence, reasoning and “I don't know”; work through practice
+  including reasoning and “I don't know”; an option needs a confidence, and none is
+  preset. An unsent answer and its photos stay on the phone until sent.
+- **Write to the tutor** from an open question: sending skips it, without marking it
+  wrong.
+- Work through practice
   problems, skip, continue, retry, stop, and request the next problem.
 - Attach up to three photos, from the camera or library,
   or pasted into the text field, to a message, an answer or

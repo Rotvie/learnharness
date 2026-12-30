@@ -1,4 +1,5 @@
-import { useMemo, useState } from "react";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import { useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
   FlatList,
@@ -30,6 +31,7 @@ import type {
   SessionSnapshot,
 } from "../../lib/contracts";
 import { colors, ui } from "../../theme";
+import { staleAnswers } from "../../lib/session-files";
 import { RpcError } from "../../lib/transport";
 
 type Row =
@@ -71,16 +73,32 @@ export default function SessionScreen() {
   const { data, error, refresh } = usePolling<SessionSnapshot>(path);
   const scope = `${connectionScope}.${id}`;
   const draft = useDraft(scope, !demo);
-  const photos = usePhotos();
+  const photos = usePhotos(scope, !demo);
   const noteActivity = useActivity(id);
   const deleteSession = useDeleteSession();
   const [submitting, setSubmitting] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [awaitingResponse, setAwaitingResponse] = useState(false);
+  /** The question left aside for a plain message to the tutor. */
+  const [writingFor, setWritingFor] = useState<string | null>(null);
   const padding = useReadingPadding();
   const rows = useMemo(() => rowsOf(data?.messages ?? []), [data?.messages]);
   const busy = !!data?.busy || awaitingResponse;
   const disabled = status !== "connected" || !data || submitting || busy;
+  const question = data?.pendingQuestion ?? null;
+  const writing = !!question && writingFor === question.toolCallId;
+  const settled = !demo && !!data && !busy && !submitting && !data.error;
+  useEffect(() => {
+    if (!settled) return;
+    void AsyncStorage.getAllKeys()
+      .then((keys) => {
+        const stale = staleAnswers(keys, scope, question);
+        return stale.length ? AsyncStorage.multiRemove(stale) : undefined;
+      })
+      .catch(() => {});
+    // The question's identity, not each poll's new copy of it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [settled, scope, question?.toolCallId, question?.occurrence?.messageId]);
   const action = async (body: SessionAction): Promise<boolean> => {
     if (submitting || status !== "connected") return false;
     setSubmitting(true);
@@ -108,6 +126,16 @@ export default function SessionScreen() {
     const images = photos.photos;
     if (!data || (!text.trim() && !images.length)) return;
     const attached = images.length ? { images } : {};
+    // The desktop takes a plain message only once nothing waits for an answer.
+    if (
+      question &&
+      !(await action({
+        type: "dismiss",
+        toolCallId: question.toolCallId,
+        occurrence: question.occurrence,
+      }))
+    )
+      return;
     const body: SessionAction = data.pendingProblem
       ? {
           type: "thinking",
@@ -244,6 +272,13 @@ export default function SessionScreen() {
                         ...fields,
                       });
                     }}
+                    writing={writing}
+                    onWrite={
+                      demo
+                        ? undefined
+                        : () =>
+                            setWritingFor(writing ? null : question!.toolCallId)
+                    }
                     onSkip={() => {
                       const question = data.pendingQuestion!;
                       void action({
@@ -346,7 +381,7 @@ export default function SessionScreen() {
           {(actionError || error) && (
             <Notice error>{actionError || error}</Notice>
           )}
-          {!data?.pendingQuestion &&
+          {(!question || writing) &&
           !data?.unsupportedInteraction &&
           (!demo || !!data?.pendingProblem) ? (
             <Composer
@@ -365,7 +400,13 @@ export default function SessionScreen() {
                   ? "Your reasoning or answer…"
                   : "Type, or say it aloud…"
               }
-              label={data?.pendingProblem ? "Your thinking" : undefined}
+              label={
+                data?.pendingProblem
+                  ? "Your thinking"
+                  : writing
+                    ? "To the tutor. Sending skips the question, without marking it wrong."
+                    : undefined
+              }
             />
           ) : busy ? (
             <View style={{ padding: 18 }}>

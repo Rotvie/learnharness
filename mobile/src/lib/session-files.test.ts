@@ -1,13 +1,16 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import type { PendingQuestion } from "./contracts";
 import {
   closeDrafts,
   draftClosed,
   draftKey,
   draftsOf,
   forgetImages,
+  questionScope,
   rememberImage,
   shownImage,
+  staleAnswers,
 } from "./session-files";
 
 test("a deleted session takes its own drafts and no others", () => {
@@ -42,4 +45,24 @@ test("only the last images are kept", () => {
   for (let i = 0; i < 13; i++) rememberImage("c", String(i), "uri");
   assert.equal(shownImage("c", "0"), null);
   assert.equal(shownImage("c", "12"), "uri");
+});
+test("only the question still waiting keeps its unsent answer", () => {
+  const question = (toolCallId: string) =>
+    ({ toolCallId, occurrence: { messageId: "m" } }) as PendingQuestion;
+  const waiting = draftKey(questionScope("mac.chat_1", question("q2")));
+  const kept = [
+    draftKey("mac.chat_1"),
+    draftKey("mac.chat_1.photos"),
+    waiting,
+    `${waiting}.choice`,
+    `${waiting}.photos`,
+    draftKey("mac.chat_10.question.q1.m"),
+  ];
+  const old = [
+    draftKey("mac.chat_1.question.q1.m"),
+    draftKey("mac.chat_1.question.q1.m.photos"),
+  ];
+  const keys = [...old, ...kept];
+  assert.deepEqual(staleAnswers(keys, "mac.chat_1", question("q2")), old);
+  assert.equal(staleAnswers(keys, "mac.chat_1", null).length, 5);
 });
