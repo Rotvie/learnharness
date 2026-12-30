@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  captionAt,
   closing,
   hear,
   hush,
@@ -149,4 +150,16 @@ test("late audio of an interrupted reply does not delay the next one", () => {
   assert.equal(lettersSaid(captions, 2, 750), 1);
   assert.equal(wasCut(captions, 1), true);
   assert.equal(wasCut(captions, 2), false);
+});
+
+test("what the learner spoke over is not shown, not even dim", () => {
+  const text = "The answer is nine. Why?";
+  const all = text.length;
+  assert.deepEqual(captionAt(text, all, 0, true), { said: "", coming: "" });
+  assert.deepEqual(captionAt(text, all, 10, true), {
+    said: "The answer",
+    coming: "",
+  });
+  assert.equal(captionAt(text, 0, 0, false).coming, text);
+  assert.equal(captionAt(text, all, 0, false).said, "Why?");
 });

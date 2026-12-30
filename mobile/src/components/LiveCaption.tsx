@@ -1,10 +1,10 @@
 import { useEffect, useState } from "react";
 import { Text, View, type TextStyle } from "react-native";
 import {
+  captionAt,
   letterCount,
   lettersSaid,
   PACE,
-  phraseAt,
   spokenUntil,
   wasCut,
   type Captions,
@@ -54,10 +54,11 @@ export function LiveCaption({
     return () => clearTimeout(timer);
   }, [speaking, text]);
   const cut = wasCut(captions, event);
-  const { said, coming, premise } = phraseAt(
+  const { said, coming, premise } = captionAt(
     text,
-    // What the learner spoke over was never heard, however long it is quiet.
-    quiet && !cut ? text.length : spoken,
+    quiet ? text.length : spoken,
+    spoken,
+    cut,
   );
   return (
     <View accessible accessibilityLabel={cut ? said : text} style={{ gap: 6 }}>

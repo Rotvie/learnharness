@@ -262,3 +262,16 @@ export function phraseAt(
   const said = Math.min(shown.length, Math.max(0, spoken - part.from - lead));
   return { said: shown.slice(0, said), coming: shown.slice(said) };
 }
+
+/** The same for a reply the learner may have spoken over: what was not heard by
+ * then is not shown, not even dim, however long it has been quiet. */
+export function captionAt(
+  text: string,
+  shown: number,
+  spoken: number,
+  cut: boolean,
+): ReturnType<typeof phraseAt> {
+  return cut
+    ? { ...phraseAt(text, spoken), coming: "" }
+    : phraseAt(text, shown);
+}
