@@ -77,8 +77,8 @@ channels, and the existing opaque surface target. It is **not** a submission att
   order, Markdown context, applicable option descriptions, exact occurrence, and optional
   `questionType`. Adds `expanded`, `revealed`, `available`, and `draft`.
   `PluginNativeQuestionViewDraft` contains `dontKnow`, stable selected `values`,
-  `otherSelected`, `other`, `text`, `thinking`, `readingThinking`, and optional displayed
-  numeric `confidence`. Other text survives even when its row is not selected. Values
+  `otherSelected`, `other`, `text`, `thinking`, `readingThinking`, and optional numeric
+  `confidence`, absent until the learner chooses it. Other text survives even when its row is not selected. Values
   are raw drafts, not a normalized/graded answer envelope; whitespace is not trimmed.
 - **`thinking`**: the existing native practice target/statement and exact occurrence,
   plus `expanded` and `draft.thinking`.

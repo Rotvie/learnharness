@@ -31,7 +31,11 @@ for (const toolName of ["quiz", "ask_user_question"] as const) test(`view reads 
     });
     const current = reader.current!(); assert.deepEqual(current.draft.values, [current.question.options[0]!.value]);
     assert.equal(current.draft.thinking, "  untrimmed thinking\n");
-    if (toolName === "quiz") assert.equal(current.draft.confidence, 50);
+    assert.equal("confidence" in current.draft, false, "nothing is chosen for the learner");
+    if (toolName === "quiz") {
+      await act(async () => host.querySelector<HTMLElement>('[data-testid="confidence-slider"]')!.click());
+      assert.equal(reader.current!().draft.confidence, 50, "a click right at the middle counts as choosing it");
+    }
     await render(false); assert.equal(reader.current!().draft.thinking, "  untrimmed thinking\n");
     assert.ok(changes > 1 && changes < 20, "Owner changes invalidate disabled predicates without a render loop");
   } finally { await act(async () => root.unmount()); host.remove(); }

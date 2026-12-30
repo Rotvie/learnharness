@@ -561,6 +561,8 @@ export function Chat({
 	const [abortAsk, setAbortAsk] = useState<AbortMode | null>(null);
 	const abortAskRef = useRef<AbortMode | null>(null);
 	abortAskRef.current = abortAsk;
+	/** Set by "Write to the tutor": focus the message box once the question leaves. */
+	const writeAfterSkip = useRef(false);
 	const pluginAbortTarget = useRef<PluginQuestionDismissalTarget | null>(null);
 	const selectedProblemAbortTarget = useRef<{ problemId: string; occurrence: PluginQuestionOccurrence } | null>(null);
 	const closeAbortAsk = useCallback(() => { pluginAbortTarget.current = null; selectedProblemAbortTarget.current = null; setAbortAsk(null); }, []);
@@ -643,6 +645,7 @@ export function Chat({
 			// route parks the dismissal (202) and the settle applies it.
 			const p = pendingRef.current;
 			if (p) {
+				writeAfterSkip.current = mode === "write";
 				const question = (p.input as { question?: string } | null)?.question ?? "";
 				const reading = readingThinkingRef.current.trim() || undefined;
 				clearReadingThinking();
@@ -818,6 +821,13 @@ export function Chat({
 	 * resets still bump a revision so the local field can sync. */
 	const textRef = useRef("");
 	const composerInputRef = useRef<HTMLDivElement>(null);
+	const openWriteToTutor = useCallback(() => { if (canStartModelWork()) setAbortAsk("write"); }, [canStartModelWork]);
+	useEffect(() => {
+		if (!writeAfterSkip.current) return;
+		writeAfterSkip.current = false;
+		// Another question of the same batch can still be waiting.
+		if (!pendingRef.current) composerInputRef.current?.focus();
+	}, [pending?.key]);
 	const composerEditRevision = useRef(0);
 	const applyText = useCallback((v: string) => {
 		textRef.current = v; composerEditRevision.current++;
@@ -2476,6 +2486,7 @@ export function Chat({
 					onReserve={reportDockReserve}
 					dictationSlot={<DictationBar dictation={dictation} disabled={pluginOwnsDock && (pluginDismissOnly || !pluginMicAvailable)} />}
 					dictationCancel={dictation.cancel}
+					onWriteToTutor={openWriteToTutor}
 					queuedSteers={visibleQueuedSteers(steerQueue, nativeMessages)}
 					setupCta={
 						zeroKeys ? (
@@ -2809,6 +2820,7 @@ export function DockOverlay({
 	onOpenPlan,
 	dictationSlot,
 	dictationCancel,
+	onWriteToTutor,
 	setupCta,
 	queuedSteers,
 }: {
@@ -2887,6 +2899,7 @@ export function DockOverlay({
 	/** Esc in a pending question's field stops dictation (the strip is the
 	 *  stats bar's; the stop belongs to the page-owned hook, threaded down). */
 	dictationCancel?: () => void;
+	onWriteToTutor?: () => void;
 	/** The queued-steer indicator's lines (composer steering, 2026-10-03):
 	 *  already filtered by visibleQueuedSteers — only undrained steers. */
 	queuedSteers: QueuedSteerLine[];
@@ -3406,6 +3419,7 @@ export function DockOverlay({
 									onSaveDraft={onSaveQuestionDraft}
 									workingRef={workingRef}
 									onEscape={dictationCancel}
+									onWriteToTutor={onWriteToTutor}
 									dictationClaim={!revealPending}
 									compactionRunning={compactionRunning}
 									layoutRequest={layoutRequest}

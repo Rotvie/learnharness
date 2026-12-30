@@ -175,6 +175,7 @@ for (const cover of ["surface", "picker"] as const) test(`a waiting question and
 		await covers[cover].close();
 		await press("2", { code: "Digit2" });
 		assert.equal(checked(), "1", "the digit answers again");
+		await press("ArrowRight");
 		await press(...mod("t"));
 		await press(...mod("y"));
 		assert.notEqual(disclosures(), before, "Mod+T and Mod+Y again");

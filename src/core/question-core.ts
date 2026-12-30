@@ -494,15 +494,17 @@ export interface AnswerRequest {
 	text?: string; // ask text-mode
 	thinking?: string; // the reasoning-on-the-question channel (was `note`)
 	readingThinking?: string; // the thinking-while-reading channel (check answers)
-	confidence?: number; // quiz only: 0-100 raw probability — 50 is a real coin flip, always sent (owner, 2026-10-01)
+	confidence?: number; // quiz only: 0-100 raw probability the learner picked; nothing is preset
 }
 
 /** The confidence slider's snap stops (owner, 2026-10-01): raw probability
  *  that the selected answer is correct, uneven on purpose — resolution
  *  concentrates at the top where the calibration signal lives (90 vs 100
- *  separates knows from mastered). 50 is a genuine coin flip and the
- *  resting default — untouched and deliberate 50 are the same number. */
+ *  separates knows from mastered). Nothing is chosen until the learner
+ *  picks a stop, so a recorded 50 is a deliberate coin flip. Answers saved
+ *  while the slider rested at 50 cannot tell the two apart. */
 export const CONFIDENCE_STOPS: readonly number[] = [0, 30, 50, 70, 90, 100];
+/** Where ←/→ start from while nothing is chosen. */
 export const DEFAULT_CONFIDENCE_INDEX = 2;
 
 // ─── dock selection (the client state machine, pure for tests) ─────────────
@@ -523,7 +525,8 @@ export interface QuestionFormDraft {
 	thinking: string;
 	other: string;
 	text: string;
-	confidenceIndex: number;
+	/** null until the learner picks a stop. */
+	confidenceIndex: number | null;
 }
 
 export interface QuestionDraft {

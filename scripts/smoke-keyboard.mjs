@@ -139,7 +139,7 @@ try {
 	const require = createRequire(import.meta.url);
 	const { getFontAxes } = require("next/dist/compiled/@next/font/dist/google/get-font-axes.js");
 	const { getGoogleFontsUrl } = require("next/dist/compiled/@next/font/dist/google/get-google-fonts-url.js");
-	const fonts = Object.fromEntries(["JetBrains Mono", "Source Sans 3"].map(family => [getGoogleFontsUrl(family, getFontAxes(family, ["variable"], ["normal"]), "swap"), `@font-face { font-family:'${family}';src:local('Arial');font-weight:100 900; }`]));
+	const fonts = Object.fromEntries([["JetBrains Mono", ["normal"]], ["Source Sans 3", ["normal"]], ["Chivo", ["normal", "italic"]]].map(([family, styles]) => [getGoogleFontsUrl(family, getFontAxes(family, ["variable"], styles), "swap"), `@font-face { font-family:'${family}';src:local('Arial');font-weight:100 900; }`]));
 	fs.writeFileSync(path.join(home, "fonts.cjs"), `module.exports=${JSON.stringify(fonts)};`);
 	const requestedPort = Number(process.env.LH_KEYBOARD_SMOKE_PORT ?? 0);
 	assert.ok(![3000, 3100, 3111, 3114].includes(requestedPort) && (requestedPort < 3102 || requestedPort > 3109), "Smoke must stay off reserved app ports");
@@ -359,7 +359,7 @@ try {
 			await pinPad(); await click(answer);
 			await altArrow("Right"); await altArrow("Left");
 			assert.equal(await page.evaluate(selector => document.activeElement.matches(selector), answer), true, "focus is back on the answer");
-			await press("Enter");
+			await press("ArrowRight"); await press("Enter");
 			sentOnce();
 		}],
 		["a row the keyboard walked to keeps its ring when Alt+arrows return to it", async () => {
@@ -403,7 +403,7 @@ try {
 			assert.deepEqual(sends, []);
 			await closeCover();
 			assert.equal(await page.$$eval(answer, rows => rows.filter(row => row.getAttribute("aria-checked") === "true").length), 0, "the digit picked nothing");
-			await press("1"); await press("Enter");
+			await press("1"); await press("ArrowRight"); await press("Enter");
 			sentOnce();
 		}],
 		["Alt+arrows return to a control inside a plugin's shadow root, also beside a full-page view", async () => {
@@ -507,8 +507,30 @@ try {
 		}],
 		["a clicked answer does not take Enter from the question", async () => {
 			await open("/chat/chat_question", answer);
-			await click(answer); await press("Enter");
+			await click(answer); await press("ArrowRight"); await press("Enter");
 			sentOnce();
+		}],
+		["a picked option waits for a chosen confidence", async () => {
+			await open("/chat/chat_question", answer);
+			await press("1"); await press("Enter");
+			assert.deepEqual(sends, [], "nothing is sent while no confidence is chosen");
+			assert.match(await page.$eval('[data-testid="question-dock"]', dock => dock.textContent), /choose your confidence to submit/);
+			await shot("confidence-unset.png");
+			await press("ArrowRight"); await press("Enter");
+			sentOnce();
+			assert.match(sends[0].body, /"confidence":70/);
+		}],
+		["Write to the tutor skips the question and opens the message box", async () => {
+			await open("/chat/chat_question", answer);
+			await click('[data-testid="write-to-tutor"]');
+			assert.deepEqual(sends, [], "it asks first");
+			await shot("write-to-tutor.png");
+			await click('[data-testid="abort-turn-confirm"]'); await page.waitForSelector(composer, { visible: true });
+			assert.equal(await inComposer(), true, "the message box has focus");
+			sends.length = 0;
+			await page.keyboard.type("change the plan"); await press("Enter");
+			sentOnce();
+			assert.match(sends[0].body, /change the plan/);
 		}],
 		["a clicked confidence slider does not take Enter", async () => {
 			await open("/chat/chat_question", answer);
@@ -517,12 +539,12 @@ try {
 		}],
 		["Enter submits from a plugin window in the side panel", async () => {
 			await open("/chat/chat_question", answer);
-			await press("1"); await openPad(); await click("[data-page-widget-pin]"); await click("[data-proof-pad]"); await press("Enter");
+			await press("1"); await press("ArrowRight"); await openPad(); await click("[data-page-widget-pin]"); await click("[data-proof-pad]"); await press("Enter");
 			sentOnce();
 		}],
 		["Enter submits from a floating plugin window", async () => {
 			await open("/chat/chat_question", answer);
-			await press("1"); await openPad(); await click("[data-proof-pad]"); await press("Enter");
+			await press("1"); await press("ArrowRight"); await openPad(); await click("[data-proof-pad]"); await press("Enter");
 			sentOnce();
 		}],
 		["Enter sends typed text after a click in the transcript", async () => {
@@ -566,7 +588,7 @@ try {
 		}],
 		["Enter and digits act in a plugin's teaching, practice and free sessions", async () => {
 			await open("/chat/chat_kind_question", answer);
-			await clickTranscript(); await digitPicks("in a plugin's lesson"); await press("Enter");
+			await clickTranscript(); await digitPicks("in a plugin's lesson"); await press("ArrowRight"); await press("Enter");
 			sentOnce();
 			await open("/chat/chat_kind_between", composer);
 			await clickTranscript(); await press("Enter");
@@ -614,7 +636,7 @@ try {
 		}],
 		["Enter after closing a clicked-open Settings submits instead of reopening it", async () => {
 			await open("/chat/chat_question", answer);
-			await click(answer); await click('[data-testid="settings-entry"]'); await press("Escape");
+			await click(answer); await press("ArrowRight"); await click('[data-testid="settings-entry"]'); await press("Escape");
 			assert.equal(await settingsOpen(), false, "Escape closes Settings");
 			await press("Enter");
 			assert.equal(await settingsOpen(), false, "Enter does not reopen Settings");

@@ -125,9 +125,9 @@ Important answer-detail fields:
 
 **Options are shuffled.** Never apply a learner's display index to the raw call's
 authored option order. Use the answer snapshot and its label/value tuples. Missing
-confidence is not zero, and no confidence is sent for don't-know. The slider's 50%
-resting value is a real recorded 50%, but the record cannot tell whether it was
-left untouched or chosen deliberately.
+confidence is not zero, and no confidence is sent for don't-know. The slider
+now starts with nothing chosen, but it used to rest at 50%: an older recorded 50%
+cannot tell whether it was left untouched or chosen deliberately.
 
 Retain incorrect responses, failed attempts, skipped questions, and don't-know;
 they are evidence, not noise to clean up. Do not invent a numeric grade for a

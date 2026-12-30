@@ -95,6 +95,8 @@ test("select dock keeps mixed text, requires selection, and routes pasted work t
 		await act(async () => f.host.querySelector<HTMLButtonElement>('[aria-label="Remove extra.gif"]')!.click());
 		assert.equal(submitButton(f.host).disabled, true);
 		await act(async () => f.host.querySelector<HTMLButtonElement>('[role="radio"]')!.click());
+		assert.equal(submitButton(f.host).disabled, true, "a picked option waits for a confidence");
+		await act(async () => f.host.querySelector<HTMLElement>('[data-testid="confidence-slider"]')!.click());
 		assert.equal(submitButton(f.host).disabled, false);
 		await act(async () => f.host.querySelector("form")!.dispatchEvent(new window.Event("submit", { bubbles: true, cancelable: true })));
 		assert.ok(capture);

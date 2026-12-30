@@ -39,11 +39,13 @@ test("number keys select quiz rows without visible hints and leave submission fo
 		await key("ArrowUp"); await key(" "); assert.equal(row(host, 0).getAttribute("aria-checked"), "true");
 		await key("3"); assert.equal(row(host, 2).getAttribute("aria-pressed"), "true"); assert.equal(submissions.length, 0);
 		await key("2"); assert.equal(submissions.length, 0);
-		await key("Enter");
+		await key("Enter"); assert.equal(submissions.length, 0, "no confidence chosen yet");
+		await key("ArrowLeft"); await key("Enter");
 		assert.equal(submissions.length, 1);
 		const [answer] = submissions;
 		assert.ok(answer);
 		assert.equal(answer.dontKnow, false);
+		assert.equal(answer.confidence, 30);
 		const label = row(host, 1).lastElementChild?.textContent;
 		assert.deepEqual(answer.answers, [{ index: 2, label, value: label === "Alpha" ? "a" : "b" }]);
 	});
