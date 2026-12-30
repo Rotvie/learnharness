@@ -121,6 +121,11 @@ test("a closing question is shown whole, with what it rests on", () => {
     closing("Es así. Si T crece mucho, ¿qué queda del orden?")!.question,
     "Si T crece mucho, ¿qué queda del orden?",
   );
+  // A long premise keeps its end, from a word's start.
+  assert.match(
+    closing(`${"word ".repeat(30)}and the last part. Why?`)!.premise,
+    /^…word .*and the last part\.$/,
+  );
   assert.equal(closing("¿Por qué? Piensa en la cama."), null);
   assert.equal(closing("La mitad de lo que..."), null, "interrupted");
   assert.deepEqual(closing("¿Por qué?"), {

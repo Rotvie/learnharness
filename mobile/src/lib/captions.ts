@@ -207,6 +207,7 @@ export function phrases(source: string): { from: number; text: string }[] {
 
 /** A longer question is read in parts, like any other sentence. */
 const QUESTION = 220;
+const PREMISE = 96;
 /** The question that closes a reply, whole, and the sentence it rests on. */
 export function closing(
   text: string,
@@ -226,7 +227,13 @@ export function closing(
   if (question.length > QUESTION) return null;
   const before = end.slice(starts.at(-2) ?? from, from).trim();
   // "Exacto." is not what the question rests on.
-  return { from, question, premise: before.length < 24 ? "" : before };
+  if (before.length < 24) return { from, question, premise: "" };
+  // Its end is what the question leans on. Two lines on a phone.
+  const premise =
+    before.length <= PREMISE
+      ? before
+      : `…${before.slice(-PREMISE).replace(/^\S*\s/, "")}`;
+  return { from, question, premise };
 }
 
 /** What to show of a reply when `spoken` characters of it were said. */

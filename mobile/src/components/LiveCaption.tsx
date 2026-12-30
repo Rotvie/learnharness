@@ -61,12 +61,7 @@ export function LiveCaption({
   );
   return (
     <View accessible accessibilityLabel={cut ? said : text} style={{ gap: 6 }}>
-      {room && !!premise && (
-        // Its end is what the question leans on.
-        <Text numberOfLines={2} ellipsizeMode="head" style={ui.subtitle}>
-          {premise}
-        </Text>
-      )}
+      {room && !!premise && <Text style={ui.subtitle}>{premise}</Text>}
       <Text style={[ui.prose, style]}>
         {said}
         <Text style={{ color: colors.faint }}>{coming}</Text>

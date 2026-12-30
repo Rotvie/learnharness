@@ -587,6 +587,7 @@ function LiveCall() {
                   index={shown}
                   animate={board === null}
                   focus={focus}
+                  size={wide ? 24 : undefined}
                   // Without the padding.
                   room={stage - 56}
                 />
