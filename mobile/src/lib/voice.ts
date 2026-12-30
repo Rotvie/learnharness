@@ -107,7 +107,15 @@ type LiveTurn = VoiceTurn & {
 /** A board of the call going on, and how far the reply had come when it
  * appeared: the words before it were about something else. */
 export type LiveBoard = VoiceBoard & {
-  since: { event: number; at: number; letters: number; asked: number };
+  since: {
+    event: number;
+    at: number;
+    letters: number;
+    asked: number;
+    /** Letters of the tutor in the whole call by then, and learner turns. */
+    said?: number;
+    answers?: number;
+  };
   scene?: string;
   /** How many times the learner had spoken when it came on screen. */
   answers?: number;
@@ -133,6 +141,12 @@ export const emptyCall: LiveCall = {
 };
 export const timesSpoken = ({ turns }: LiveCall) =>
   turns.filter(({ role }) => role === "learner").length;
+/** Everything the tutor has written so far, in letters. */
+export const lettersWritten = ({ turns }: LiveCall) =>
+  turns.reduce(
+    (sum, { role, text }) => sum + (role === "tutor" ? letterCount(text) : 0),
+    0,
+  );
 const lastReply = ({ turns }: LiveCall) =>
   turns.findLast(({ role }) => role === "tutor");
 /** The boards the learner saw, for the recap: some were asked for and dropped. */
@@ -225,6 +239,8 @@ export function liveCall(state: LiveCall, action: LiveEvent): LiveCall {
             at: reply?.text.length ?? 0,
             letters: letterCount(reply?.text ?? ""),
             asked: action.now ?? 0,
+            said: lettersWritten(state),
+            answers: timesSpoken(state),
           },
         },
       ],

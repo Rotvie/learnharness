@@ -175,6 +175,8 @@ test("a board knows how far the reply had come when it appeared", () => {
     at: 0,
     letters: 0,
     asked: 0,
+    said: 0,
+    answers: 0,
   });
   const spoken = say(first, "tutor", "Es un ciclo.", 3);
   const second = liveCall(spoken, { type: "board", board });
@@ -183,6 +185,8 @@ test("a board knows how far the reply had come when it appeared", () => {
     at: 12,
     letters: 9,
     asked: 0,
+    said: 9,
+    answers: 0,
   });
   const cut = liveCall(second, { type: "correction", text: "Es", event: 3 });
   assert.equal(cut.boards[1].since.at, 2);
@@ -285,5 +289,7 @@ test("a board waits for the words it goes with, and an interruption drops it", (
     at: 0,
     letters: 0,
     asked: 1600,
+    said: 23,
+    answers: 1,
   });
 });

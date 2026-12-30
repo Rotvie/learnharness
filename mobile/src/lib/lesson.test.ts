@@ -90,20 +90,85 @@ test("an answer stays hidden until its question was answered", () => {
   say("learner", "Una elipse", 5);
   // The same words sent again are not another answer.
   say("learner", "Una elipse", 5);
-  assert.match(show("s2").text, /learner_answer/);
+  assert.match(show("s2").text, /has not answered yet\. Help/);
+  assert.match(show("s2", " ").text, /has not answered yet\. Help/);
   assert.equal(show("s2", "una elipse").board?.title, "Elipse");
   // Going back to it needs no new answer.
   assert.ok(show("s2").board);
+  say(
+    "tutor",
+    "Estirar en una dirección y encoger en otra: eso es una elipse, y por eso el dibujo se ve estirado.",
+    6,
+  );
   assert.equal(show("s3").board?.joins, true);
   // The recap gets what came on screen, and nothing still on its way.
   assert.deepEqual(
     seenBoards(call).map(({ title }) => title),
     ["Círculo"],
   );
-  tick(2);
+  tick(2000);
   assert.deepEqual(
     seenBoards(call).map(({ title }) => title),
     ["Círculo", "Elipse", "Elipse", "Fórmula"],
   );
   assert.match(show("s9").text, /no such scene.*s1, s2, s3/);
+});
+
+test("two scenes in a row wait for the first one to be explained", () => {
+  // As in a real call: both were asked for with no words between them, and the
+  // first one was never seen.
+  const scenes = readScenes(
+    ["s1", "s2", "s3"].map((id) => ({
+      id,
+      tool: "show_on_screen",
+      args: { title: id, markdown: "$x$" },
+      shows: "x",
+      explain: `Why ${id}.`,
+    })),
+  );
+  const held = new Map<string, number>();
+  let call = emptyCall;
+  const step = (event: LiveEvent) => {
+    call = liveCall(call, event);
+  };
+  const show = (id: string) => {
+    const answer = openScene(scenes, call, { id }, undefined, held);
+    if (answer.board) step({ type: "board", board: answer.board, now: 0 });
+    return answer;
+  };
+  const write = (text: string, event: number) =>
+    step({ type: "part", text, event });
+  step({ type: "message", role: "learner", text: "Hola", event: 1 });
+  // Opening the reply, before any word of it.
+  assert.match(show("s1").text, /^On the board: s1\. .*Explain it: Why s1\.$/);
+  assert.equal(show("s2").text, 'Not shown yet: explain "s1" first.');
+  assert.ok(!show("s2").board, "insisting changes nothing");
+  write("Now the numbers. ", 2);
+  assert.ok(!show("s2").board, "a passing phrase is not an explanation");
+  write(
+    "The teacher's share pulls the score up and the student's own share pulls it down.",
+    2,
+  );
+  assert.ok(show("s2").board);
+  // Going back repeats the board, not the same words.
+  assert.doesNotMatch(show("s1").text, /Explain it/);
+  // The learner spoke: what was on the board is theirs to ask about.
+  step({ type: "message", role: "learner", text: "Entiendo", event: 3 });
+  assert.ok(show("s3").board);
+});
+test("a tutor that only insists gets its scene in the end", () => {
+  const scenes = readScenes(
+    ["s1", "s2"].map((id) => ({
+      id,
+      tool: "show_on_screen",
+      args: { title: id, markdown: "$x$" },
+    })),
+  );
+  const held = new Map<string, number>();
+  const first = openScene(scenes, emptyCall, { id: "s1" }, undefined, held);
+  const call = liveCall(emptyCall, { type: "board", board: first.board! });
+  const tries = [1, 2, 3, 4].map(
+    () => !!openScene(scenes, call, { id: "s2" }, undefined, held).board,
+  );
+  assert.deepEqual(tries, [false, false, false, true]);
 });

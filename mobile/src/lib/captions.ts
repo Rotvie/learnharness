@@ -180,8 +180,41 @@ export function phrases(source: string): { from: number; text: string }[] {
   }
 }
 
+/** A longer question is read in parts, like any other sentence. */
+const QUESTION = 220;
+/** The question that closes a reply, whole, and the sentence it rests on. */
+export function closing(
+  text: string,
+): { from: number; question: string; premise: string } | null {
+  const end = text.trimEnd();
+  if (!/\?["»”)]*$/.test(end)) return null;
+  const starts = [
+    0,
+    ...[...end.matchAll(/[.!?…]+["»”)]*\s+|\n+/g)].map(
+      (match) => match.index! + match[0].length,
+    ),
+  ].filter((start) => start < end.length);
+  const from = starts.at(-1)!;
+  const question = end.slice(from);
+  if (question.length > QUESTION) return null;
+  const premise = end.slice(starts.at(-2) ?? from, from).trim();
+  return { from, question, premise };
+}
+
 /** What to show of a reply when `spoken` characters of it were said. */
-export function phraseAt(text: string, spoken: number) {
+export function phraseAt(
+  text: string,
+  spoken: number,
+): { said: string; coming: string; premise?: string } {
+  const last = closing(text);
+  if (last && spoken > last.from) {
+    const said = Math.min(last.question.length, spoken - last.from);
+    return {
+      said: last.question.slice(0, said),
+      coming: last.question.slice(said),
+      ...(last.premise ? { premise: last.premise } : {}),
+    };
+  }
   const parts = phrases(text);
   const index = Math.max(
     0,

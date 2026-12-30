@@ -119,6 +119,7 @@ function LiveCall() {
   }, []);
   /** The reply whose tool is about to run. */
   const asking = useRef<number | undefined>(undefined);
+  const [held] = useState(() => new Map<string, number>());
   const [title, setTitle] = useState(topic ?? "Voice");
   const [error, setError] = useState<string | null>(null);
   const [paused, setPaused] = useState(false);
@@ -236,6 +237,7 @@ function LiveCall() {
               now.current,
               input,
               event,
+              held,
             );
             if (board) {
               dispatch({ type: "board", board, now: Date.now(), event });
@@ -364,6 +366,7 @@ function LiveCall() {
     leave,
     captions,
     dispatch,
+    held,
   ]);
 
   useEffect(() => {
@@ -492,6 +495,7 @@ function LiveCall() {
             event={reply.event}
             captions={captions}
             speaking={isSpeaking}
+            premise={wide || !answer}
             style={answer ? { ...small, color: colors.muted } : size}
           />
         )}
@@ -639,7 +643,7 @@ function LiveCall() {
             <View
               style={[
                 styles.caption,
-                wide && { minHeight: 150 },
+                wide && { minHeight: 180 },
                 beside && styles.beside,
               ]}
             >
@@ -766,7 +770,7 @@ const styles = StyleSheet.create({
   caption: {
     ...column,
     justifyContent: "center",
-    minHeight: 132,
+    minHeight: 156,
     paddingHorizontal: 24,
     paddingVertical: 12,
   },

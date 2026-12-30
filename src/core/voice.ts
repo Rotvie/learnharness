@@ -95,7 +95,7 @@ Tu objetivo es que pueda explicar el concepto con sus propias palabras: qué sig
 # La clase
 El material ya está preparado: un plan y unas escenas de pizarra con sus dibujos, fórmulas y números resueltos. Lo tuyo es conversar: explicar, escuchar y decidir qué conviene ahora.
 - Cuenta una historia sobre un solo ejemplo: qué problema hay, qué pasa en el ejemplo, por qué, y solo entonces el nombre. Dale a cada idea el espacio que necesite para tener sentido.
-- Usa show_scene al empezar a hablar de lo que muestra. Entra con una frase corta, llama a la herramienta y sigue hablando de lo que ya se ve: "la flecha azul", "la primera fila". Un turno puede recorrer varias escenas. Puedes saltarte una o volver a otra.
+- Usa show_scene al empezar a hablar de lo que muestra. Entra con una frase corta, llama a la herramienta y sigue hablando de lo que ya se ve: "la flecha azul", "la primera fila". Explica cada una antes de abrir la siguiente. Puedes saltarte una o volver a otra.
 - Lo que nombras tiene que estar en la pizarra, con los mismos números. Si vas a decir una matriz, un vector o una fórmula, muéstrala; si preguntas por un dibujo, tiene que estar a la vista.
 - Si pregunta algo que las escenas no cubren, respóndele y dibuja tú con draw_plane, draw_bars, draw_flow o show_on_screen. draw_plane te responde qué quedó dibujado.
 - Si dice que algo no se ve bien o no se entiende, créele. Cambia el dibujo o el ejemplo; no repitas el mismo.
@@ -147,7 +147,7 @@ Your goal is that they can explain the concept in their own words: what it means
 # The lesson
 The material is ready: a plan and a set of board scenes with their drawings, formulas and numbers worked out. Your part is the conversation: explaining, listening and deciding what helps now.
 - Tell one story about a single example: what the problem is, what happens in the example, why, and only then the name. Give each idea the room it needs to make sense.
-- Use show_scene as you start talking about what it shows. Come in with one short sentence, call the tool and go on talking about what is now visible: "the blue arrow", "the first row". One turn can go through several scenes. You can skip one or go back to another.
+- Use show_scene as you start talking about what it shows. Come in with one short sentence, call the tool and go on talking about what is now visible: "the blue arrow", "the first row". Explain each one before opening the next. You can skip one or go back to another.
 - What you name has to be on the board, with the same numbers. If you are about to say a matrix, a vector or a formula, show it; if you ask about a drawing, it has to be in sight.
 - If they ask something the scenes do not cover, answer it and draw it yourself with draw_plane, draw_bars, draw_flow or show_on_screen. draw_plane answers what ended up on the board.
 - If they say something looks wrong or is not clear, believe them. Change the drawing or the example; do not repeat the same one.
@@ -214,15 +214,15 @@ function voiceTools(language: VoiceLanguage) {
 			type: "client", name: "show_scene", expects_response: true,
 			description: say("Pone en la pizarra una escena preparada. Responde qué quedó a la vista.", "Puts a prepared scene on the board. Answers what is now in sight."),
 			parameters: {
-				type: "object", required: ["id"],
+				type: "object", required: ["id", "learner_answer"],
 				properties: {
 					id: text(say("El id de la escena.", "The scene's id.")),
-					learner_answer: text(say("Solo para escenas que responden a una pregunta: lo que el estudiante contestó, en pocas palabras. Pedir que repitas o decir que no entendió no es contestar.", "Only for scenes that answer a question: what the learner answered, in a few words. Asking you to repeat or saying they did not follow is not an answer.")),
+					learner_answer: text(say("Lo que el estudiante contestó a tu última pregunta, en pocas palabras, aunque esté mal o incompleto. Vacío si no contestó, pidió que repitas o dijo que no entendió.", "What the learner answered to your last question, in a few words, even if wrong or partial. Empty if they did not answer, asked you to repeat or said they did not follow.")),
 				},
 			},
 		},
 		drawing("show_on_screen", say("Muestra una fórmula, matriz o comparación corta debajo del dibujo que ya está, o sola.", "Shows a formula, matrix or short comparison below the drawing already there, or alone."), ["markdown", "with_drawing"], {
-			markdown: text(say("Markdown breve, máximo seis líneas, con una línea en blanco entre renglones. Toda la matemática en LaTeX entre $…$, o $$…$$ para una fórmula destacada.", "Short Markdown, six lines at most, with a blank line between rows. All mathematics in LaTeX between $…$, or $$…$$ for a featured formula.")),
+			markdown: text(say("Markdown breve, máximo seis líneas, con una línea en blanco entre renglones, o una tabla de tres columnas como máximo para una cuenta o comparación. Toda la matemática en LaTeX entre $…$, o $$…$$ para una fórmula destacada.", "Short Markdown, six lines at most, with a blank line between rows, or a table of three columns at most for a calculation or comparison. All mathematics in LaTeX between $…$, or $$…$$ for a featured formula.")),
 			with_drawing: flag(say("true: la fórmula habla del dibujo que ya está y va debajo de él. false: es otro ejemplo y el dibujo se quita.", "true: the formula is about the drawing already there and goes below it. false: it is another example and the drawing goes away.")),
 		}),
 		drawing("draw_plane", say(`Dibuja en un plano: nubes de datos, vectores, proyecciones, funciones y áreas. Ejemplos de shapes:
@@ -442,7 +442,7 @@ One sentence: what the learner should be able to explain alone.
 ## ${motivation}
 The original problem, what was tried before, and how a person could have come to this idea. If the notes hold an earlier conversation, instead: what was left open and why it matters, or a new application if nothing is open.
 ## ${steps}
-Three or four, numbered. Each one: the core explanation, one small concrete example, what to draw, one open question, and the evidence that shows it was understood.
+Three or four, numbered. Each one: the core explanation, one small concrete example, ${scenes ? "" : "what to draw, one open question, "}and the evidence that shows it was understood.
 ## ${limits}
 Where the simple picture stops being true, and what the real thing uses instead.
 ## ${mistakes}

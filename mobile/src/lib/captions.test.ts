@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  closing,
   hear,
   hush,
   lettersSaid,
@@ -68,8 +69,32 @@ test("the question stays once everything was said", () => {
   assert.deepEqual(phraseAt(text, text.length), {
     said: "¿Cuál elegirías tú?",
     coming: "",
+    premise: "La nube se estira en una dirección.",
   });
   assert.deepEqual(phraseAt("", 0), { said: "", coming: "" });
+});
+test("a closing question is shown whole, with what it rests on", () => {
+  const long =
+    "Bed is four times as likely as roof. Now imagine a student at one third for each word. Given that every word starts from the same place, and that the teacher ranks sofa first, then bed, then roof, which word should be pushed down the most, and why?";
+  const { from, question, premise } = closing(long)!;
+  assert.match(question, /^Given that .* and why\?$/);
+  assert.ok(question.length > 150, "longer than one phrase");
+  assert.equal(premise, "Now imagine a student at one third for each word.");
+  assert.deepEqual(phraseAt(long, from + 5), {
+    said: "Given",
+    coming: question.slice(5),
+    premise,
+  });
+  // Until the voice gets to it, the words before it are shown as always.
+  assert.equal(phraseAt(long, from - 5).premise, undefined);
+  assert.equal(closing("¿Por qué? Piensa en la cama."), null);
+  assert.equal(closing("La mitad de lo que..."), null, "interrupted");
+  assert.deepEqual(closing("¿Por qué?"), {
+    from: 0,
+    question: "¿Por qué?",
+    premise: "",
+  });
+  assert.equal(closing(`¿${"x ".repeat(200)}?`), null, "too long to stay");
 });
 test("late audio of an interrupted reply does not delay the next one", () => {
   const captions = newCaptions();

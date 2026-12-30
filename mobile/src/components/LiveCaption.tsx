@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Text, type TextStyle } from "react-native";
+import { Text, View, type TextStyle } from "react-native";
 import {
   letterCount,
   lettersSaid,
@@ -14,19 +14,23 @@ const TICK_MS = 80;
 
 /**
  * The tutor's reply as it is said: one sentence at a time, spoken words lit
- * and the coming ones dim. The last sentence, usually the question, stays.
+ * and the coming ones dim. The question that closes it stays, whole, with the
+ * sentence it rests on above it.
  */
 export function LiveCaption({
   text,
   event,
   captions,
   speaking,
+  premise: room,
   style,
 }: {
   text: string;
   event: number;
   captions: Captions;
   speaking: boolean;
+  /** Whether there is room for the sentence before the question. */
+  premise: boolean;
   style?: TextStyle;
 }) {
   const [spoken, setSpoken] = useState(0);
@@ -48,11 +52,22 @@ export function LiveCaption({
     const timer = setTimeout(() => setQuiet(!speaking), speaking ? 0 : 2500);
     return () => clearTimeout(timer);
   }, [speaking, text]);
-  const { said, coming } = phraseAt(text, quiet ? text.length : spoken);
+  const { said, coming, premise } = phraseAt(
+    text,
+    quiet ? text.length : spoken,
+  );
   return (
-    <Text accessibilityLabel={text} style={[ui.prose, style]}>
-      {said}
-      <Text style={{ color: colors.faint }}>{coming}</Text>
-    </Text>
+    <View accessible accessibilityLabel={text} style={{ gap: 6 }}>
+      {room && !!premise && (
+        // Its end is what the question leans on.
+        <Text numberOfLines={2} ellipsizeMode="head" style={ui.subtitle}>
+          {premise}
+        </Text>
+      )}
+      <Text style={[ui.prose, style]}>
+        {said}
+        <Text style={{ color: colors.faint }}>{coming}</Text>
+      </Text>
+    </View>
   );
 }
