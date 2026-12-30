@@ -29,6 +29,7 @@ test("actual select → submit → saved result → historical Why uses source d
 		const choice = [...host.querySelectorAll<HTMLButtonElement>('[role="radio"]')].find(button => button.querySelector(".katex"))!;
 		assert.ok(choice);
 		await act(async () => choice.click());
+		await act(async () => host.querySelector<HTMLElement>('[data-testid="confidence-slider"]')!.click());
 		assert.equal(choice.getAttribute("aria-checked"), "true");
 		const submit = [...host.querySelectorAll<HTMLButtonElement>("button")].find(button => button.textContent?.includes("Submit answer"))!;
 		assert.equal(submit.disabled, false);
@@ -73,6 +74,7 @@ test("half-open quiz option survives pending, selection, saving and the answered
 		const choice = [...host.querySelectorAll<HTMLButtonElement>('[role="radio"]')].find(button => button.querySelector(".lh-prose")?.textContent === label);
 		assert.ok(choice, "the original interval text is visible before submission");
 		await act(async () => choice.click());
+		await act(async () => host.querySelector<HTMLElement>('[data-testid="confidence-slider"]')!.click());
 		const submit = [...host.querySelectorAll<HTMLButtonElement>("button")].find(button => button.textContent?.includes("Submit answer"))!;
 		assert.equal(submit.disabled, false);
 		await act(async () => submit.closest("form")!.dispatchEvent(new window.Event("submit", { bubbles: true, cancelable: true })));

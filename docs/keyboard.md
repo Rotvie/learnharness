@@ -258,7 +258,8 @@ While a select question is expanded and active:
 - **Space** acts like clicking the walked row: toggles a multi-select option or
   picks a single-select option. Selecting Other focuses its input; Space on an
   already selected Other row deselects it without erasing its text.
-- **←/→** adjust quiz confidence through its stops, except on **I don't know**.
+- **←/→** choose quiz confidence and move through its stops, except on **I don't know**.
+  Nothing is chosen at first, and a picked option needs a confidence before Enter submits.
 - **Tab** toggles between the thinking field and walked (or first) answer row.
   Focus follows the arrow walk while in the rows. The confidence slider is not
   part of this cycle. **Shift+Tab** remains the thinking-level shortcut.

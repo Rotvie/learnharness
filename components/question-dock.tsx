@@ -195,6 +195,8 @@ export interface QuestionDockProps {
 	/** Escape in a question field stops dictation (STT wave) — threaded
 	 *  from the page that owns the dictation hook. */
 	onEscape?: () => void;
+	/** Leave the question for a plain message to the tutor (asks first). */
+	onWriteToTutor?: () => void;
 	/** The learner's current unsubmitted working (thinking, or the typed
 	 *  answer in text mode), kept current for the side thread's nudges. */
 	workingRef?: { current: string };
@@ -236,6 +238,7 @@ export function QuestionDock({
 	initialDraft,
 	onSaveDraft,
 	onEscape,
+	onWriteToTutor,
 	phase = "probe",
 	dictationClaim = true,
 	compactionRunning = false,
@@ -300,6 +303,7 @@ export function QuestionDock({
 					initialDraft={initialDraft}
 					onSaveDraft={onSaveDraft}
 					onEscape={onEscape}
+					onWriteToTutor={onWriteToTutor}
 					workingRef={workingRef}
 					dictationClaim={dictationClaim}
 					compactionRunning={compactionRunning}
@@ -396,6 +400,7 @@ function QuestionDockForm({
 	initialDraft,
 	onSaveDraft,
 	onEscape,
+	onWriteToTutor,
 	dictationClaim = true,
 	compactionRunning = false,
 	workingRef,
@@ -480,11 +485,11 @@ function QuestionDockForm({
 	 * in time — submit reads these, kept current at every write site. */
 	const thinkingTextRef = useRef(initialDraft?.thinking ?? "");
 	const answerTextRef = useRef(initialDraft?.text ?? "");
-	// Confidence (owner, 2026-10-01): an index into CONFIDENCE_STOPS,
-	// resting at 50 — a real coin flip by definition, untouched or
-	// deliberate (the same number, the same meaning). The dock unmounts
-	// between questions, so each question starts fresh at 50.
-	const [confIdx, setConfIdx] = useState<number>(initialDraft?.confidenceIndex ?? DEFAULT_CONFIDENCE_INDEX);
+	// Confidence: an index into CONFIDENCE_STOPS, null until the learner
+	// picks one. A picked option needs it before the answer can go out, so
+	// every recorded value was chosen. The dock unmounts between questions,
+	// so each question starts with nothing chosen.
+	const [confIdx, setConfIdx] = useState<number | null>(initialDraft?.confidenceIndex ?? null);
 	const selectMode: SelectMode = qd.mode === "multi-select" ? "multi-select" : "single-select";
 
 	// The PRIMARY dictation input (owner, STT round 1): while a question
@@ -522,7 +527,9 @@ function QuestionDockForm({
 			? text.trim().length > 0 || clipboard.images.length > 0
 			: sel.dontKnow || (sel.otherSelected && other.trim().length > 0) || sel.selected.size > 0;
 
-	const canSubmit = nativeCanSubmit || hasPendingInput?.(qd) === true;
+	const needsConfidence = kind === "quiz" && !sel.dontKnow && sel.selected.size > 0 && confIdx === null;
+	const answerReady = nativeCanSubmit || hasPendingInput?.(qd) === true;
+	const canSubmit = answerReady && !needsConfidence;
 	const currentQuestion = useRef(qd); currentQuestion.current = qd;
 	const mounted = useRef(true);
 	useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
@@ -534,7 +541,7 @@ function QuestionDockForm({
 			return { question: qd, draft: { dontKnow: sel.dontKnow,
 				values: [...sel.selected].flatMap(index => qd.options[index] ? [qd.options[index]!.value] : []),
 				otherSelected: sel.otherSelected, other, text: answerTextRef.current, thinking: thinkingTextRef.current,
-				...(kind === "quiz" ? { confidence: CONFIDENCE_STOPS[confIdx] } : {}) } };
+				...(kind === "quiz" && confIdx !== null ? { confidence: CONFIDENCE_STOPS[confIdx] } : {}) } };
 		};
 		viewReader.current = read;
 		return () => { if (viewReader.current === read) viewReader.current = null; };
@@ -542,6 +549,8 @@ function QuestionDockForm({
 	const viewPresentationKey = JSON.stringify({ ...toClientQuestion(qd), questionType: qd.questionType });
 	useLayoutEffect(() => { viewReader?.changed?.(); }, [viewReader, sel, other, text, thinking, confIdx, viewPresentationKey]);
 	const submit = () => {
+		// Show what is missing: the row can be scrolled out of view.
+		if (answerReady && needsConfidence) confidenceRef.current?.scrollIntoView({ block: "nearest" });
 		if (!canSubmit || compactionRunning || preparing) return;
 		if (onPrepareSubmission) {
 			onPrepareSubmission({ question: qd, isCurrent: () => mounted.current && currentQuestion.current === qd && isShownOnPage(rootRef.current, controller), capture: captureRequest, captureImages: clipboard.capture });
@@ -568,9 +577,8 @@ function QuestionDockForm({
 			other: sel.otherSelected ? other : undefined,
 			text: qd.mode === "text" ? answerTextRef.current : undefined,
 			thinking: qd.mode !== "text" ? thinkingTextRef.current.trim() || undefined : undefined,
-			// Always sent on quiz answers (owner: 50 must mean 50, never
-			// "untouched"); buildAnswer drops it on "I don't know".
-			confidence: kind === "quiz" ? CONFIDENCE_STOPS[confIdx] : undefined,
+			// buildAnswer drops it on "I don't know".
+			confidence: kind === "quiz" && confIdx !== null ? CONFIDENCE_STOPS[confIdx] : undefined,
 		};
 		// Snapshot before optimistic submission unmounts the form. Ref values
 		// include the dictation finals that just landed, unlike stale closures.
@@ -761,7 +769,7 @@ function QuestionDockForm({
 				setConfIdx((i) =>
 					Math.min(
 						CONFIDENCE_STOPS.length - 1,
-						Math.max(0, i + (e.key === "ArrowRight" ? 1 : -1)),
+						Math.max(0, (i ?? DEFAULT_CONFIDENCE_INDEX) + (e.key === "ArrowRight" ? 1 : -1)),
 					),
 				);
 				// Confidence scrolls with the options: keep it in view.
@@ -876,7 +884,7 @@ function QuestionDockForm({
 			<div ref={confidenceRef} data-question-confidence="" className={CONFIDENCE_ROW_PAD}>
 				<ConfidenceControl label="Confidence" ariaLabel="Confidence — the probability your selected answer is correct"
 					title="The probability your selected answer is correct — 50% is a coin flip. Adjust with ←/→."
-					value={CONFIDENCE_STOPS[confIdx]!} disabled={sel.dontKnow}
+					value={confIdx === null ? null : CONFIDENCE_STOPS[confIdx]!} disabled={sel.dontKnow}
 					onChange={value => setConfIdx(CONFIDENCE_STOPS.indexOf(value))} />
 			</div>
 	) : null;
@@ -1138,12 +1146,23 @@ function QuestionDockForm({
 					)}
 					<div className="flex items-center justify-between gap-2 p-1">
 						<span aria-hidden className="pl-1.5 text-xs text-muted-foreground">
-								{compactionRunning ? "compacting session…" : "↵ submits · ⇧↵ newline"}
+								{compactionRunning ? "compacting session…" : answerReady && needsConfidence ? "choose your confidence to submit · ←/→" : "↵ submits · ⇧↵ newline"}
 						</span>
+						{onWriteToTutor && <Button
+							type="button"
+							variant="ghost"
+							data-testid="write-to-tutor"
+							disabled={compactionRunning || preparing}
+							title="Skips this question without marking it wrong"
+							onClick={onWriteToTutor}
+							className="ml-auto h-9 rounded-[6px] px-2.5 text-sm font-normal text-muted-foreground"
+						>
+							Write to the tutor
+						</Button>}
 						<Button
 							type="submit"
 							disabled={!canSubmit || compactionRunning || preparing}
-							className="lh-press ml-auto h-9 rounded-[6px] px-3.5 text-sm font-medium"
+							className="lh-press h-9 rounded-[6px] px-3.5 text-sm font-medium"
 						>
 							Submit answer
 						</Button>

@@ -25,7 +25,7 @@ import { useBackdropDismiss } from "@/components/backdrop-dismiss";
  */
 
 /** What Esc is aborting — drives copy and the confirm action. */
-export type AbortMode = "turn" | "question" | "problem";
+export type AbortMode = "turn" | "question" | "problem" | "write";
 
 const COPY: Record<AbortMode, { title: string; line: string; action: string }> = {
 	turn: {
@@ -37,6 +37,11 @@ const COPY: Record<AbortMode, { title: string; line: string; action: string }> =
 		title: "Dismiss this question?",
 		line: "Skipped — the teacher moves on without it.",
 		action: "Dismiss",
+	},
+	write: {
+		title: "Write to the tutor?",
+		line: "This question is skipped, not marked wrong. Your next message goes to the tutor.",
+		action: "Skip and write",
 	},
 	problem: {
 		title: "Discard this problem?",

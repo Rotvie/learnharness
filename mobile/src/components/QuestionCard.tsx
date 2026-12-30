@@ -1,17 +1,36 @@
-import { useState } from "react";
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { Check, Mic, Square } from "lucide-react-native";
 import type { AnswerFields, PendingQuestion } from "../lib/contracts";
+import { questionScope } from "../lib/session-files";
 import { toggleValue } from "../lib/session-state";
 import { useDictation } from "../state/useDictation";
 import { useDraft } from "../state/useDraft";
 import { usePhotos } from "../state/usePhotos";
+import { useStored } from "../state/useStored";
 import { colors, fonts, ui } from "../theme";
 import { Appear } from "./Appear";
 import { Button, IconButton } from "./Controls";
 import { MathPress } from "./Math";
 import { PhotoButtons, PhotoPaste, PhotoStrip } from "./Photos";
 import { CompactProse, Prose } from "./Prose";
+
+interface Choice {
+  values: string[];
+  dontKnow: boolean;
+  otherSelected: boolean;
+  other: string;
+  thinking: string;
+  /** Null until the learner picks one: a preset would be read as a choice. */
+  confidence: number | null;
+}
+const NOTHING: Choice = {
+  values: [],
+  dontKnow: false,
+  otherSelected: false,
+  other: "",
+  thinking: "",
+  confidence: null,
+};
 
 export function QuestionCard({
   question,
@@ -22,6 +41,8 @@ export function QuestionCard({
   acceptsImages,
   onAnswer,
   onSkip,
+  writing,
+  onWrite,
   onType,
 }: {
   question: PendingQuestion;
@@ -33,30 +54,36 @@ export function QuestionCard({
   acceptsImages?: boolean;
   onAnswer: (fields: AnswerFields) => Promise<boolean>;
   onSkip: () => void;
+  /** The message box is open, to write to the tutor instead of answering. */
+  writing: boolean;
+  onWrite?: () => void;
   /** Typing: the keyboard is outside the app, so its touches are not seen. */
   onType?: () => void;
 }) {
-  const [values, setValues] = useState<string[]>([]);
-  const [dontKnow, setDontKnow] = useState(false);
-  const [otherSelected, setOtherSelected] = useState(false);
-  const [other, setOther] = useState("");
-  const [thinking, setThinking] = useState("");
-  const [confidence, setConfidence] = useState(50);
-  const answer = useDraft(
-    `${scope}.question.${question.toolCallId}.${question.occurrence?.messageId ?? ""}`,
-    persistentDraft,
-  );
+  const own = questionScope(scope, question);
+  const choice = useStored(`${own}.choice`, NOTHING, persistentDraft);
+  const { values, dontKnow, otherSelected, other, thinking, confidence } =
+    choice.value;
+  const set = (fields: Partial<Choice>) =>
+    choice.change((current) => ({ ...current, ...fields }));
+  const answer = useDraft(own, persistentDraft);
   const changeAnswer = (text: string) => {
     answer.change(text);
-    if (text.trim()) setDontKnow(false);
+    if (dontKnow && text.trim()) set({ dontKnow: false });
   };
-  const photos = usePhotos();
+  const photos = usePhotos(own, persistentDraft);
   const dictation = useDictation(answer.text, changeAnswer);
-  const valid =
+  const needsConfidence =
+    question.kind === "quiz" &&
+    !dontKnow &&
+    values.length > 0 &&
+    confidence === null;
+  const answered =
     dontKnow ||
     (question.mode === "text"
       ? !!answer.text.trim() || photos.photos.length > 0
       : values.length > 0 || (otherSelected && !!other.trim()));
+  const valid = answered && !needsConfidence;
   const submit = async () => {
     dictation.stop();
     const text = answer.text;
@@ -69,12 +96,14 @@ export function QuestionCard({
             values,
             text: text.trim() || undefined,
             other: otherSelected ? other.trim() : undefined,
-            confidence: question.kind === "quiz" ? confidence : undefined,
+            confidence:
+              question.kind === "quiz" ? (confidence ?? undefined) : undefined,
           }),
       thinking: thinking.trim() || undefined,
       ...(images.length ? { images } : {}),
     });
     if (accepted) {
+      choice.change(() => NOTHING);
       answer.clearSent(text);
       photos.clearSent(images);
     }
@@ -113,15 +142,17 @@ export function QuestionCard({
           {question.options.map((option, index) => {
             const selected = values.includes(option.value);
             const choose = () => {
-              setDontKnow(false);
-              setValues(
-                toggleValue(
+              set({
+                dontKnow: false,
+                values: toggleValue(
                   values,
                   option.value,
                   question.mode === "multi-select",
                 ),
-              );
-              if (question.mode !== "multi-select") setOtherSelected(false);
+                ...(question.mode !== "multi-select"
+                  ? { otherSelected: false }
+                  : {}),
+              });
             };
             return (
               <Pressable
@@ -172,9 +203,11 @@ export function QuestionCard({
                 accessibilityRole="checkbox"
                 accessibilityState={{ checked: otherSelected }}
                 onPress={() => {
-                  setOtherSelected(!otherSelected);
-                  setDontKnow(false);
-                  if (question.mode !== "multi-select") setValues([]);
+                  set({
+                    otherSelected: !otherSelected,
+                    dontKnow: false,
+                    ...(question.mode !== "multi-select" ? { values: [] } : {}),
+                  });
                 }}
                 disabled={submitting}
                 style={[styles.option, otherSelected && styles.selected]}
@@ -188,7 +221,7 @@ export function QuestionCard({
                   value={other}
                   onChangeText={(text) => {
                     onType?.();
-                    setOther(text);
+                    set({ other: text });
                   }}
                   multiline
                   style={ui.input}
@@ -238,8 +271,7 @@ export function QuestionCard({
           accessibilityState={{ checked: dontKnow }}
           testID="question-dont-know"
           onPress={() => {
-            setDontKnow(!dontKnow);
-            setValues([]);
+            set({ dontKnow: !dontKnow, values: [] });
           }}
           style={[
             styles.option,
@@ -267,7 +299,7 @@ export function QuestionCard({
                 accessibilityRole="radio"
                 accessibilityLabel={`${value}% confident`}
                 accessibilityState={{ checked: confidence === value }}
-                onPress={() => setConfidence(value)}
+                onPress={() => set({ confidence: value })}
                 style={[
                   styles.confidence,
                   confidence === value && styles.checked,
@@ -296,7 +328,7 @@ export function QuestionCard({
           value={thinking}
           onChangeText={(text) => {
             onType?.();
-            setThinking(text);
+            set({ thinking: text });
           }}
           editable={!submitting}
           multiline
@@ -335,18 +367,26 @@ export function QuestionCard({
         busy={submitting}
         style={{ marginTop: 18 }}
       >
-        Submit answer
+        {needsConfidence ? "Choose your confidence" : "Submit answer"}
       </Button>
+      {onWrite && (
+        <Pressable
+          accessibilityRole="button"
+          testID="write-to-tutor"
+          disabled={submitting}
+          onPress={onWrite}
+          style={[styles.link, { marginTop: 6 }]}
+        >
+          <Text style={[ui.label, { fontSize: 14, color: colors.accent }]}>
+            {writing ? "Back to the question" : "Write to the tutor"}
+          </Text>
+        </Pressable>
+      )}
       <Pressable
         accessibilityRole="button"
         disabled={disabled || submitting}
         onPress={onSkip}
-        style={{
-          minHeight: 44,
-          justifyContent: "center",
-          alignItems: "center",
-          marginTop: 6,
-        }}
+        style={styles.link}
       >
         <Text style={[ui.label, { fontSize: 13, color: colors.muted }]}>
           Skip this question
@@ -356,6 +396,7 @@ export function QuestionCard({
   );
 }
 const styles = StyleSheet.create({
+  link: { minHeight: 44, justifyContent: "center", alignItems: "center" },
   card: {
     borderTopWidth: StyleSheet.hairlineWidth,
     borderColor: colors.border,

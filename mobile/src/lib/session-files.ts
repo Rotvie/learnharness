@@ -1,4 +1,6 @@
-/** What this phone keeps of a written session: unsent text, in storage, and the
+import type { PendingQuestion } from "./contracts";
+
+/** What this phone keeps of a written session: unsent work, in storage, and the
  * last images shown, in memory. */
 const DRAFTS = "learnharness.draft.";
 export const draftKey = (scope: string) => `${DRAFTS}${scope}`;
@@ -6,6 +8,21 @@ export const draftKey = (scope: string) => `${DRAFTS}${scope}`;
 export function draftsOf(keys: readonly string[], scope: string): string[] {
   const own = draftKey(scope);
   return keys.filter((key) => key === own || key.startsWith(`${own}.`));
+}
+/** Drafts of one question share this scope. */
+export const questionScope = (scope: string, question: PendingQuestion) =>
+  `${scope}.question.${question.toolCallId}.${question.occurrence?.messageId ?? ""}`;
+/** Drafts of questions that no longer wait: answered on the computer, or skipped. */
+export function staleAnswers(
+  keys: readonly string[],
+  scope: string,
+  waiting: PendingQuestion | null,
+): string[] {
+  const kept = waiting ? draftsOf(keys, questionScope(scope, waiting)) : [];
+  return keys.filter(
+    (key) =>
+      key.startsWith(`${draftKey(scope)}.question.`) && !kept.includes(key),
+  );
 }
 /** Sessions deleted since the app opened, as `scope`. */
 const closed = new Set<string>();

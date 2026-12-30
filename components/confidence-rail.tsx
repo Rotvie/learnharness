@@ -35,8 +35,10 @@ export const CONFIDENCE_COLORS: readonly string[] = [
  *  rgba(230,230,230,.35) was the dark foreground's value). */
 const RAIL_TICK = "color-mix(in oklab, var(--foreground) 35%, transparent)";
 
-/** The rail's paint for a stop value (0–100). */
-export function confidenceRailStyle(value: number): CSSProperties {
+/** The rail's paint for a stop value (0–100); null is a rail with nothing
+ *  chosen, so no fill. */
+export function confidenceRailStyle(chosen: number | null): CSSProperties {
+	const value = chosen ?? 0;
 	const color = CONFIDENCE_COLORS[CONFIDENCE_STOPS.indexOf(value)] ?? CONFIDENCE_COLORS[2]!;
 	return {
 		backgroundColor: "var(--background)",
@@ -69,9 +71,10 @@ function nearestConfidenceStop(value: number): number {
 }
 
 /** The live rail. The native dock keeps its document keyboard machine; a
- * standalone caller may supply a focused-range keyboard handler instead. */
+ * standalone caller may supply a focused-range keyboard handler instead.
+ * A null value shows the empty rail without its disc until a stop is picked. */
 export function ConfidenceControl({ label, ariaLabel, title, value, disabled, onChange, onKeyDown }: {
-	label: string; ariaLabel?: string; title?: string; value: number; disabled?: boolean;
+	label: string; ariaLabel?: string; title?: string; value: number | null; disabled?: boolean;
 	onChange: (value: number) => void; onKeyDown?: KeyboardEventHandler<HTMLInputElement>;
 }) {
 	return <div className={QC_CONFIDENCE_ROW}>
@@ -82,10 +85,12 @@ export function ConfidenceControl({ label, ariaLabel, title, value, disabled, on
 			<div aria-hidden data-testid="confidence-rail"
 				className="pointer-events-none absolute top-1/2 left-2 right-2 h-1.5 -translate-y-1/2 rounded-full border border-border"
 				style={confidenceRailStyle(value)} />
-			<input type="range" min={0} max={100} step={1} value={value} disabled={disabled}
-				aria-label={ariaLabel ?? label} aria-valuetext={`${value} percent`} title={title} data-testid="confidence-slider"
+			<input type="range" min={0} max={100} step={1} value={value ?? 50} disabled={disabled}
+				aria-label={ariaLabel ?? label} aria-valuetext={value === null ? "not chosen" : `${value} percent`} title={title} data-testid="confidence-slider"
 				onChange={event => onChange(nearestConfidenceStop(Number(event.target.value)))} onKeyDown={onKeyDown}
-				style={{ color: CONFIDENCE_COLORS[CONFIDENCE_STOPS.indexOf(value)] }}
+				// A first click right at the hidden disc changes nothing, so no change event fires.
+				onClick={value === null ? event => onChange(nearestConfidenceStop(Number(event.currentTarget.value))) : undefined}
+				style={{ color: value === null ? "transparent" : CONFIDENCE_COLORS[CONFIDENCE_STOPS.indexOf(value)] }}
 				className={cn(
 					"absolute inset-0 h-4 w-full cursor-pointer appearance-none bg-transparent outline-none",
 					"[&::-webkit-slider-runnable-track]:h-4 [&::-webkit-slider-runnable-track]:bg-transparent",
@@ -95,7 +100,7 @@ export function ConfidenceControl({ label, ariaLabel, title, value, disabled, on
 				)} />
 		</div>
 		<span data-testid="confidence-value" className={cn(QC_CONFIDENCE_VALUE, disabled && "text-muted-foreground/50")}>
-			{disabled ? "—" : `${value}%`}
+			{disabled || value === null ? "—" : `${value}%`}
 		</span>
 	</div>;
 }

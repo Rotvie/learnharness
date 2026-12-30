@@ -205,7 +205,7 @@ try {
 	seedChatFixtures();
 	const { getFontAxes } = require("next/dist/compiled/@next/font/dist/google/get-font-axes.js");
 	const { getGoogleFontsUrl } = require("next/dist/compiled/@next/font/dist/google/get-google-fonts-url.js");
-	const fonts = Object.fromEntries(["JetBrains Mono", "Source Sans 3"].map(family => [getGoogleFontsUrl(family, getFontAxes(family, ["variable"], ["normal"]), "swap"), `@font-face { font-family: '${family}'; src: local('Arial'); font-weight: 100 900; }`]));
+	const fonts = Object.fromEntries([["JetBrains Mono", ["normal"]], ["Source Sans 3", ["normal"]], ["Chivo", ["normal", "italic"]]].map(([family, styles]) => [getGoogleFontsUrl(family, getFontAxes(family, ["variable"], styles), "swap"), `@font-face { font-family: '${family}'; src: local('Arial'); font-weight: 100 900; }`]));
 	fs.writeFileSync(path.join(home, "fonts.cjs"), `module.exports = ${JSON.stringify(fonts)};\n`);
 	const port = await freePort(); origin = `http://127.0.0.1:${port}`;
 	const env = { PATH: process.env.PATH, HOME: home, TMPDIR: home, NODE_ENV: "development", LH_DATA_DIR: path.join(home, "data"), LH_AUTH_FILE: path.join(home, "auth.json"), LH_IGNORE_ENV_KEYS: "1", NEXT_TELEMETRY_DISABLED: "1", NEXT_FONT_GOOGLE_MOCKED_RESPONSES: path.join(home, "fonts.cjs") };
@@ -356,7 +356,7 @@ try {
 		await blur(page); await syntheticDrop(page, ["/synthetic/collapsed-practice.pdf"]);
 		// Practice keeps the owning hook/state mounted, but hides its field
 		// by returning the bar. Inspect the controlled text after expansion.
-		assert.equal(await page.$('[role="status"]'), null, "successful attachment has no confirmation bubble");
+		assert.deepEqual(await page.$$eval('[role="status"]', nodes => nodes.map(node => node.textContent.trim()).filter(Boolean)), [], "successful attachment has no confirmation bubble");
 		await page.locator('[data-testid="practice-dock-bar"]').click();
 		await page.waitForSelector(practice, { visible: true });
 		await expectValue(page, "`/synthetic/practice.pdf` `/synthetic/collapsed-practice.pdf`", practice);
@@ -405,7 +405,7 @@ try {
 	await expectValue(desktopPage, `read ${expectedQuoted} this`);
 	assert.equal(await desktopPage.$eval('[data-file-path-input] [role="img"]', chip => chip.title), fixturePath);
 	assert.equal(posts.length, beforeDesktopDrop, "actual OS-backed desktop drop must stage only");
-	assert.equal(await desktopPage.$('[role="status"]'), null, "successful desktop attachment has no confirmation bubble");
+	assert.deepEqual(await desktopPage.$$eval('[role="status"]', nodes => nodes.map(node => node.textContent.trim()).filter(Boolean)), [], "successful desktop attachment has no confirmation bubble");
 	assert.ok(fs.existsSync(fixturePath));
 	assert.deepEqual(fs.readdirSync(path.join(home, "data")).filter(name => /upload|attachment/i.test(name)), []);
 	checks.push("Actual Electron production preload: Puppeteer-selected OS-backed File resolves exact Unicode/backtick full path; virtual File returns empty; real DataTransfer drop inserts at caret without submit or file reads");

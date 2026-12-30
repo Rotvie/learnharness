@@ -3,6 +3,9 @@ import { Platform } from "react-native";
 import * as ImagePicker from "expo-image-picker";
 import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
 import { fitPhoto, MAX_PHOTOS, resizeTo, type Photo } from "../lib/photos";
+import { useStored } from "./useStored";
+
+const NONE: Photo[] = [];
 
 /** Re-encoding also drops the location and other metadata of the original. */
 async function prepare(uri: string): Promise<Photo> {
@@ -22,9 +25,14 @@ async function prepare(uri: string): Promise<Photo> {
   });
 }
 
-/** Unsent photos live in memory only, beside the field they belong to. */
-export function usePhotos() {
-  const [photos, setPhotos] = useState<Photo[]>([]);
+/** Unsent photos stay on this device, beside the field they belong to, until
+ * they are sent or their session is deleted. */
+export function usePhotos(scope: string, persistent = true) {
+  const { value: photos, change: setPhotos } = useStored(
+    `${scope}.photos`,
+    NONE,
+    persistent,
+  );
   const [notice, setNotice] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const load = async (pick: () => Promise<string[]>) => {
@@ -77,13 +85,13 @@ export function usePhotos() {
   const remove = useCallback(
     (photo: Photo) =>
       setPhotos((current) => current.filter((item) => item !== photo)),
-    [],
+    [setPhotos],
   );
   /** Keeps anything added after the accepted submission was captured. */
   const clearSent = useCallback(
     (sent: Photo[]) =>
       setPhotos((current) => current.filter((item) => !sent.includes(item))),
-    [],
+    [setPhotos],
   );
   return {
     photos,

@@ -69,7 +69,7 @@ try {
   const require = createRequire(import.meta.url);
   const { getFontAxes } = require("next/dist/compiled/@next/font/dist/google/get-font-axes.js");
   const { getGoogleFontsUrl } = require("next/dist/compiled/@next/font/dist/google/get-google-fonts-url.js");
-  const fonts = Object.fromEntries(["JetBrains Mono", "Source Sans 3"].map(family => [getGoogleFontsUrl(family, getFontAxes(family, ["variable"], ["normal"]), "swap"), `@font-face { font-family:'${family}';src:local('Arial');font-weight:100 900; }`]));
+  const fonts = Object.fromEntries([["JetBrains Mono", ["normal"]], ["Source Sans 3", ["normal"]], ["Chivo", ["normal", "italic"]]].map(([family, styles]) => [getGoogleFontsUrl(family, getFontAxes(family, ["variable"], styles), "swap"), `@font-face { font-family:'${family}';src:local('Arial');font-weight:100 900; }`]));
   fs.writeFileSync(path.join(home, "fonts.cjs"), `module.exports=${JSON.stringify(fonts)};`);
   const listener = net.createServer(); listener.listen(0, "127.0.0.1"); await once(listener, "listening");
   const port = listener.address().port; await new Promise(resolve => listener.close(resolve));

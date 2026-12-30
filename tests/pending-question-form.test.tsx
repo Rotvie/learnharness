@@ -83,6 +83,7 @@ test("live question validation → turn_end placeholder → canonical sync keeps
 		const occurrence = pendingQuestionOf(model.getState().nativeMessages)!;
 		await act(async () => {
 			host.querySelector<HTMLButtonElement>('[role="radio"]')!.click();
+			host.querySelector<HTMLElement>('[data-testid="confidence-slider"]')!.click();
 			const editor = host.querySelector<HTMLElement>('[data-testid="thinking-field"] [data-file-path-input]')!;
 			editor.textContent = "Keep my typed reasoning";
 			editor.dispatchEvent(new window.Event("input", { bubbles: true }));
