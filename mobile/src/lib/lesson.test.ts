@@ -106,7 +106,7 @@ test("an answer stays hidden until its question was answered", () => {
     seenBoards(call).map(({ title }) => title),
     ["Círculo"],
   );
-  tick(2000);
+  for (const now of [2000, 4100, 8200, 12_300]) tick(now);
   assert.deepEqual(
     seenBoards(call).map(({ title }) => title),
     ["Círculo", "Elipse", "Elipse", "Fórmula"],
@@ -141,7 +141,10 @@ test("two scenes in a row wait for the first one to be explained", () => {
   step({ type: "message", role: "learner", text: "Hola", event: 1 });
   // Opening the reply, before any word of it.
   assert.match(show("s1").text, /^On the board: s1\. .*Explain it: Why s1\.$/);
-  assert.equal(show("s2").text, 'Not shown yet: explain "s1" first.');
+  assert.equal(
+    show("s2").text,
+    'Not shown yet. Speak now: explain "s1" first, and do not draw this one yourself.',
+  );
   assert.ok(!show("s2").board, "insisting changes nothing");
   write("Now the numbers. ", 2);
   assert.ok(!show("s2").board, "a passing phrase is not an explanation");
@@ -162,6 +165,29 @@ test("two scenes in a row wait for the first one to be explained", () => {
   // The learner spoke: what was on the board is theirs to ask about.
   step({ type: "message", role: "learner", text: "Entiendo", event: 3 });
   assert.ok(show("s3").board);
+});
+test("a board drawn on request is explained before the next scene", () => {
+  const scenes = readScenes([
+    {
+      id: "s1",
+      tool: "show_on_screen",
+      args: { title: "Uno", markdown: "$x$" },
+    },
+  ]);
+  const call = liveCall(
+    {
+      ...emptyCall,
+      turns: [{ role: "learner", text: "¿Y el doble?", event: 1 }],
+    },
+    { type: "board", board: { title: "El doble", markdown: "$2x$" }, now: 0 },
+  );
+  assert.match(openScene(scenes, call, { id: "s1" }).text, /"El doble" first/);
+  const told = liveCall(call, {
+    type: "part",
+    text: "Dos veces equis: cada valor de la entrada sale con el doble de tamaño, siempre.",
+    event: 2,
+  });
+  assert.ok(openScene(scenes, told, { id: "s1" }).board);
 });
 test("a tutor that only insists gets its scene in the end", () => {
   const scenes = readScenes(

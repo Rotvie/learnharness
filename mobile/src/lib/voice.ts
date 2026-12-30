@@ -103,6 +103,8 @@ type LiveTurn = VoiceTurn & {
   event: number;
   /** The reply as received, marks included, while it is still arriving. */
   raw?: string;
+  /** Only what was heard of it before the learner interrupted. */
+  corrected?: true;
 };
 /** A board of the call going on, and how far the reply had come when it
  * appeared: the words before it were about something else. */
@@ -119,6 +121,8 @@ export type LiveBoard = VoiceBoard & {
   scene?: string;
   /** How many times the learner had spoken when it came on screen. */
   answers?: number;
+  /** When it came on screen. */
+  shown?: number;
 };
 export interface LiveCall {
   turns: LiveTurn[];
@@ -184,25 +188,30 @@ export type LiveEvent =
   /** The learner spoke over the tutor: what was coming will not be explained. */
   | { type: "interrupted" };
 
+/** The least a board stays in sight, however soon the tutor asks for the next. */
+const IN_SIGHT_MS = 4000;
+/** Whether the next board would take away one the learner had no time to see. */
+function tooSoon(state: LiveCall, next: LiveBoard, now: number): boolean {
+  const last = state.boards.at(-1);
+  // A formula that joins the drawing leaves it there.
+  if (!last || (next.visual && next.visual === last.visual)) return false;
+  // Once they speak, what they need is the answer.
+  if (timesSpoken(state) > (last.answers ?? 0)) return false;
+  return now - (last.shown ?? -Infinity) < IN_SIGHT_MS;
+}
+
 export function liveCall(state: LiveCall, action: LiveEvent): LiveCall {
   if (action.type === "tick") {
     // In order: one that is not due holds the ones after it.
-    const held = state.coming.findIndex(
-      ({ since }) => !voiceReached(action.captions, since, action.now),
-    );
-    const due = held < 0 ? state.coming.length : held;
-    return due
-      ? {
-          ...state,
-          boards: [
-            ...state.boards,
-            ...state.coming
-              .slice(0, due)
-              .map((board) => ({ ...board, answers: timesSpoken(state) })),
-          ],
-          coming: state.coming.slice(due),
-        }
-      : state;
+    const [next, ...rest] = state.coming;
+    if (
+      !next ||
+      !voiceReached(action.captions, next.since, action.now) ||
+      tooSoon(state, next, action.now)
+    )
+      return state;
+    const board = { ...next, answers: timesSpoken(state), shown: action.now };
+    return { ...state, boards: [...state.boards, board], coming: rest };
   }
   if (action.type === "interrupted")
     return {
@@ -287,7 +296,12 @@ export function liveCall(state: LiveCall, action: LiveEvent): LiveCall {
     const turns = state.turns
       .map((turn) =>
         turn.role === "tutor" && turn.event === action.event
-          ? { role: turn.role, event: turn.event, text: heard(turn.text) }
+          ? {
+              role: turn.role,
+              event: turn.event,
+              text: heard(turn.text),
+              corrected: true as const,
+            }
           : turn,
       )
       .filter((turn) => turn.text);
@@ -335,6 +349,8 @@ export function liveCall(state: LiveCall, action: LiveEvent): LiveCall {
   const known = state.turns.findLast(
     (turn) => turn.role === action.role && turn.event === action.event,
   );
+  // The whole reply can come after what was heard of it.
+  if (known?.corrected) return state;
   // A silent turn arrives as "...".
   const silent = !/[\p{L}\p{N}]/u.test(text);
   if (!known)

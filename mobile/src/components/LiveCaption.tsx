@@ -23,6 +23,7 @@ export function LiveCaption({
   event,
   captions,
   speaking,
+  whole,
   premise: room,
   style,
 }: {
@@ -30,6 +31,8 @@ export function LiveCaption({
   event: number;
   captions: Captions;
   speaking: boolean;
+  /** Whether all of the reply has arrived. */
+  whole: boolean;
   /** Whether there is room for the sentence before the question. */
   premise: boolean;
   style?: TextStyle;
@@ -41,9 +44,10 @@ export function LiveCaption({
     const total = letterCount(text);
     const timer = setInterval(() => {
       const now = Date.now();
-      const letters =
-        lettersSaid(captions, event, now) ??
-        Math.floor(((now - from) / 1000) * PACE);
+      const said = lettersSaid(captions, event, now);
+      // A guess stops where the learner spoke over it.
+      if (said === null && wasCut(captions, event)) return;
+      const letters = said ?? Math.floor(((now - from) / 1000) * PACE);
       setSpoken(letters >= total ? text.length : spokenUntil(text, letters));
     }, TICK_MS);
     return () => clearInterval(timer);
@@ -59,6 +63,7 @@ export function LiveCaption({
     quiet ? text.length : spoken,
     spoken,
     cut,
+    whole,
   );
   return (
     <View accessible accessibilityLabel={cut ? said : text} style={{ gap: 6 }}>

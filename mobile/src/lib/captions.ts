@@ -23,6 +23,8 @@ interface Speech {
   mark: boolean;
   /** The learner spoke over it. */
   cut?: true;
+  /** The call brings no timing: how much was said is only a guess. */
+  untimed?: true;
 }
 export interface Captions {
   speeches: Map<number, Speech>;
@@ -70,17 +72,16 @@ export function hear(
 
 /** The learner spoke over the tutor: nothing more of it will be heard. */
 export function hush(captions: Captions, now: number, event?: number): void {
-  // Written, and interrupted before any of its sound came.
-  if (
-    event !== undefined &&
-    captions.speeches.size &&
-    !captions.speeches.has(event)
-  )
+  // Written, and interrupted before any of its sound came, unless this call
+  // brings no timing at all.
+  const timed = [...captions.speeches.values()].some(({ untimed }) => !untimed);
+  if (event !== undefined && !captions.speeches.has(event))
     captions.speeches.set(event, {
       letters: [],
       start: now,
       end: now,
       mark: false,
+      ...(timed ? {} : { untimed: true }),
     });
   for (const speech of captions.speeches.values()) {
     speech.letters = speech.letters.filter((at) => at <= now);
@@ -98,7 +99,7 @@ export function lettersSaid(
   now: number,
 ): number | null {
   const speech = captions.speeches.get(event);
-  if (!speech) return null;
+  if (!speech || speech.untimed) return null;
   let count = 0;
   while (count < speech.letters.length && speech.letters[count] <= now) count++;
   return count;
@@ -156,13 +157,12 @@ const SHORTENED =
   /(?:^|[\s(])(?:ej|e\.g|i\.e|vs|aprox|fig|eq|ec|dr|dra|sr|sra|mr|mrs|ms|prof|(?:\p{L}\.)+\p{L})\.$/iu;
 /** Where each sentence ends, its closing marks included. */
 const sentenceEnds = (source: string): number[] =>
-  [...source.matchAll(/[.!?…]+["»”)]*(?=\s)|\n+/g)]
+  [...source.matchAll(/[.!?…]+["'»”’)]*(?=\s)|\n+/g)]
     .map((match) => match.index! + match[0].length)
     .filter(
       (end) =>
-        source[end - 1] === "\n" ||
-        (!/^\s*\p{Ll}/u.test(source.slice(end)) &&
-          !SHORTENED.test(source.slice(Math.max(0, end - 10), end))),
+        !/^\s*\p{Ll}/u.test(source.slice(end)) &&
+        !SHORTENED.test(source.slice(Math.max(0, end - 10), end)),
     );
 
 const LONG = 150;
@@ -213,7 +213,7 @@ export function closing(
   text: string,
 ): { from: number; question: string; premise: string } | null {
   const end = text.trimEnd();
-  if (!/\?["»”)]*$/.test(end)) return null;
+  if (!/\?["'»”’)]*$/.test(end)) return null;
   // In Spanish the opening mark says where the question is still going on.
   const opened = end.lastIndexOf("¿");
   const starts = [
@@ -240,8 +240,10 @@ export function closing(
 export function phraseAt(
   text: string,
   spoken: number,
+  /** Nothing more of it will come: only then is its last question the end. */
+  whole = true,
 ): { said: string; coming: string; premise?: string } {
-  const last = closing(text);
+  const last = whole ? closing(text) : null;
   if (last && spoken > last.from) {
     const said = Math.min(last.question.length, spoken - last.from);
     return {
@@ -270,8 +272,9 @@ export function captionAt(
   shown: number,
   spoken: number,
   cut: boolean,
+  whole = true,
 ): ReturnType<typeof phraseAt> {
   return cut
-    ? { ...phraseAt(text, spoken), coming: "" }
-    : phraseAt(text, shown);
+    ? { ...phraseAt(text, spoken, whole), coming: "" }
+    : phraseAt(text, shown, whole);
 }

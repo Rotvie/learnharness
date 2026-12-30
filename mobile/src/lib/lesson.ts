@@ -139,13 +139,13 @@ export const INTERRUPTED =
 const EXPLAINED = 60;
 /** A tutor that only insists would never get to speak. */
 const HOLDS = 3;
-/** The scene still waiting for its explanation. Asked for back to back, two
+/** The board still waiting for its explanation, prepared or not. Asked for back to back, two
  * scenes come on screen together and the learner only ever sees the second. */
 function unexplained(call: LiveCall): string | null {
   // Going back to a scene asks for nothing: only its first time counts.
   const last = [...call.boards, ...call.coming].findLast(
     ({ scene }, index, all) =>
-      scene && all.findIndex((other) => other.scene === scene) === index,
+      !scene || all.findIndex((other) => other.scene === scene) === index,
   );
   if (!last || timesSpoken(call) > (last.since.answers ?? 0)) return null;
   return lettersWritten(call) - (last.since.said ?? 0) < EXPLAINED
@@ -195,7 +195,9 @@ export function openScene(
   const holds = held.get(scene.id) ?? 0;
   if (waiting && holds < HOLDS) {
     held.set(scene.id, holds + 1);
-    return { text: `Not shown yet: explain "${waiting}" first.` };
+    return {
+      text: `Not shown yet. Speak now: explain "${waiting}" first, and do not draw this one yourself.`,
+    };
   }
   return {
     text: [

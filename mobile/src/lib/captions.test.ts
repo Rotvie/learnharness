@@ -52,10 +52,14 @@ test("a reply interrupted before its sound was never heard", () => {
   hush(captions, 900, 2);
   assert.equal(wasCut(captions, 2), true);
   assert.equal(lettersSaid(captions, 2, 9999), 0);
-  // A call that brings no timing keeps the usual pace.
+  // A call that brings no timing only guesses how much was heard.
   const silent = newCaptions();
   hush(silent, 900, 2);
-  assert.equal(wasCut(silent, 2), false);
+  hush(silent, 1900, 4);
+  for (const event of [2, 4]) {
+    assert.equal(wasCut(silent, event), true);
+    assert.equal(lettersSaid(silent, event, 9999), null);
+  }
 });
 test("whole words light up", () => {
   assert.equal(spokenUntil("¿Qué es PCA?", 0), 0);
@@ -162,4 +166,20 @@ test("what the learner spoke over is not shown, not even dim", () => {
   });
   assert.equal(captionAt(text, 0, 0, false).coming, text);
   assert.equal(captionAt(text, all, 0, false).said, "Why?");
+});
+test("a question is the end only once the whole reply is there", () => {
+  const text = "The answer is nine here. Right, but why?";
+  assert.equal(phraseAt(text, text.length, false).premise, undefined);
+  assert.equal(phraseAt(text, text.length).premise, "The answer is nine here.");
+});
+test("a closing question is found quoted, or written on two lines", () => {
+  for (const [open, close] of ["‘’", "''", "“”"])
+    assert.equal(
+      closing(`Exacto. ${open}Why nine?${close}`)?.question,
+      `${open}Why nine?${close}`,
+    );
+  assert.equal(
+    closing("Look at this. Why does it\ngrow with the angle?")?.question,
+    "Why does it\ngrow with the angle?",
+  );
 });

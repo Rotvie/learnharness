@@ -499,6 +499,7 @@ function LiveCall() {
             event={reply.event}
             captions={captions}
             speaking={isSpeaking}
+            whole={reply.raw === undefined}
             premise={height >= 700 && (wide || !answer)}
             style={answer ? { ...small, color: colors.muted } : size}
           />
