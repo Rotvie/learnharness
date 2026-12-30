@@ -319,6 +319,8 @@ test("session scroll during submit (real Chrome)", { timeout: 180_000 }, async t
 					if (answer) {
 						await page.click('[data-testid="question-dock"] button[role="radio"]:first-of-type');
 						await page.waitForSelector('[data-testid="question-dock"] button[role="radio"][aria-checked="true"]');
+						await page.keyboard.press("ArrowRight"); // A choice waits for a chosen confidence.
+						await page.waitForSelector('[data-testid="question-dock"] [data-testid="confidence-slider"]:not([aria-valuetext="not chosen"])');
 					}
 					await page.focus(selector);
 					if (answer) {
