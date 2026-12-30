@@ -359,3 +359,13 @@ test("the whole reply, arriving late, does not undo what was heard", () => {
   );
   assert.equal(say(call, "tutor", "Dime", 6).turns.length, 2);
 });
+test("a reply nobody heard does not come back", () => {
+  const whole = "Nadie oyó esto.";
+  let call = part(emptyCall, whole, 1);
+  call = step(call, { type: "interrupted" });
+  call = step(call, { type: "correction", text: "", event: 1 });
+  call = part(say(call, "tutor", whole, 1), " Ni esto.", 1);
+  assert.deepEqual(call.turns, []);
+  call = say(call, "learner", "Espera", 2);
+  assert.equal(say(call, "tutor", "Dime", 3).turns.length, 2);
+});

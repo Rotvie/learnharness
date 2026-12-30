@@ -264,7 +264,14 @@ export function liveCall(state: LiveCall, action: LiveEvent): LiveCall {
     action.event > (state.cut ?? -1)
   )
     return liveCall({ ...state, hushed: false }, action);
+  // Gone from the turns, so none of it was heard: the rest of it, or the whole
+  // reply, can still arrive.
+  const unheard = (event: number) =>
+    state.cut !== null &&
+    event <= state.cut &&
+    !state.turns.some((turn) => turn.role === "tutor" && turn.event === event);
   if (action.type === "part") {
+    if (unheard(action.event)) return state;
     const known = state.turns.findLast(
       (turn) => turn.role === "tutor" && turn.event === action.event,
     );
@@ -350,7 +357,8 @@ export function liveCall(state: LiveCall, action: LiveEvent): LiveCall {
     (turn) => turn.role === action.role && turn.event === action.event,
   );
   // The whole reply can come after what was heard of it.
-  if (known?.corrected) return state;
+  if (known?.corrected || (action.role === "tutor" && unheard(action.event)))
+    return state;
   // A silent turn arrives as "...".
   const silent = !/[\p{L}\p{N}]/u.test(text);
   if (!known)

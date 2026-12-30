@@ -182,6 +182,15 @@ test("a board drawn on request is explained before the next scene", () => {
     { type: "board", board: { title: "El doble", markdown: "$2x$" }, now: 0 },
   );
   assert.match(openScene(scenes, call, { id: "s1" }).text, /"El doble" first/);
+  const untitled = {
+    ...call,
+    coming: call.coming.map((board) => ({ ...board, title: "" })),
+    boards: call.boards.map((board) => ({ ...board, title: "" })),
+  };
+  assert.match(
+    openScene(scenes, untitled, { id: "s1" }).text,
+    /"the board" first/,
+  );
   const told = liveCall(call, {
     type: "part",
     text: "Dos veces equis: cada valor de la entrada sale con el doble de tamaño, siempre.",

@@ -193,10 +193,10 @@ export function openScene(
   }
   const waiting = fresh ? unexplained(call) : null;
   const holds = held.get(scene.id) ?? 0;
-  if (waiting && holds < HOLDS) {
+  if (waiting !== null && holds < HOLDS) {
     held.set(scene.id, holds + 1);
     return {
-      text: `Not shown yet. Speak now: explain "${waiting}" first, and do not draw this one yourself.`,
+      text: `Not shown yet. Speak now: explain "${waiting || "the board"}" first, and do not draw this one yourself.`,
     };
   }
   return {

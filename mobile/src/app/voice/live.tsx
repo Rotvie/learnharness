@@ -500,6 +500,7 @@ function LiveCall() {
             captions={captions}
             speaking={isSpeaking}
             whole={reply.raw === undefined}
+            corrected={!!reply.corrected}
             premise={height >= 700 && (wide || !answer)}
             style={answer ? { ...small, color: colors.muted } : size}
           />

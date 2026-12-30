@@ -24,6 +24,7 @@ export function LiveCaption({
   captions,
   speaking,
   whole,
+  corrected,
   premise: room,
   style,
 }: {
@@ -33,6 +34,8 @@ export function LiveCaption({
   speaking: boolean;
   /** Whether all of the reply has arrived. */
   whole: boolean;
+  /** Whether the text is already just what was heard. */
+  corrected: boolean;
   /** Whether there is room for the sentence before the question. */
   premise: boolean;
   style?: TextStyle;
@@ -46,12 +49,15 @@ export function LiveCaption({
       const now = Date.now();
       const said = lettersSaid(captions, event, now);
       // A guess stops where the learner spoke over it.
-      if (said === null && wasCut(captions, event)) return;
+      if (said === null && wasCut(captions, event)) {
+        if (corrected) setSpoken(text.length);
+        return;
+      }
       const letters = said ?? Math.floor(((now - from) / 1000) * PACE);
       setSpoken(letters >= total ? text.length : spokenUntil(text, letters));
     }, TICK_MS);
     return () => clearInterval(timer);
-  }, [text, event, captions]);
+  }, [text, event, captions, corrected]);
   // The voice stopped and stayed quiet: nothing is left to say.
   useEffect(() => {
     const timer = setTimeout(() => setQuiet(!speaking), speaking ? 0 : 2500);
