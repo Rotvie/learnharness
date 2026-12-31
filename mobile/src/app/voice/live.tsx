@@ -41,6 +41,8 @@ import {
 } from "../../lib/lesson";
 import { VoiceMeter } from "../../components/VoiceMeter";
 import { useConnection } from "../../state/Connection";
+import { isInputMuted } from "../../../modules/input-mute";
+import { muteInMixer } from "../../lib/microphone";
 import { hear, hush, newCaptions, type Timing } from "../../lib/captions";
 import {
   boardOf,
@@ -127,6 +129,8 @@ function LiveCall() {
   const [transcript, setTranscript] = useState(false);
   const [board, setBoard] = useState<number | null>(null);
   const [seconds, setSeconds] = useState(0);
+  /** iOS is muting the microphone, so nothing said reaches the tutor. */
+  const [deaf, setDeaf] = useState(false);
   const [prepared, setPrepared] = useState(false);
   /** Names the lesson, so asking again gets the same one, also after an error. */
   const [lesson] = useState(() => randomUUID());
@@ -222,6 +226,9 @@ function LiveCall() {
       setTitle(start.topic);
       setPrepared(true);
       let conversationId: string | undefined;
+      // If it fails the call can still work, and the screen says when it is deaf.
+      await muteInMixer().catch((e) => console.warn("Mixer mute", e));
+      if (left.current) return;
       startSession({
         conversationToken: start.token,
         connectionType: "webrtc",
@@ -401,10 +408,10 @@ function LiveCall() {
   useEffect(() => {
     if (!conversation) return;
     const from = Date.now();
-    const timer = setInterval(
-      () => setSeconds((Date.now() - from) / 1000),
-      1000,
-    );
+    const timer = setInterval(() => {
+      setSeconds((Date.now() - from) / 1000);
+      setDeaf(isInputMuted());
+    }, 1000);
     return () => clearInterval(timer);
   }, [conversation]);
 
@@ -461,11 +468,13 @@ function LiveCall() {
           ? pauseLeft <= PAUSE_WARNING
             ? `Paused · ends in ${clock(pauseLeft)}`
             : "Paused"
-          : isSpeaking
-            ? "Speaking"
-            : call.turns.at(-1)?.role === "learner"
-              ? "Thinking"
-              : "Listening";
+          : deaf
+            ? "Mic muted · unmute or restart the app"
+            : isSpeaking
+              ? "Speaking"
+              : call.turns.at(-1)?.role === "learner"
+                ? "Thinking"
+                : "Listening";
   const heard = useCallback(() => (paused ? 0 : voice.current), [paused]);
   const shown = board ?? call.boards.length - 1;
   const current = call.boards[shown];
